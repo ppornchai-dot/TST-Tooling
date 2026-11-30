@@ -2564,7 +2564,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-11-28.4';
+const APP_BUILD = '2026-11-30.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5990,7 +5990,10 @@ function dashSqSetRowHtml(set, badgeColor, rowBg, hideSize) {
         title="${escapeHtmlAttr('วางแผนแต่งไว้แล้ว — ตามแผนวันที่ ' + fmtDateThai(parseISODate(pd)))}">แผนแต่ง ${escapeHtmlAttr(fmtDateThaiShort(parseISODate(pd)))}</span>` : '';
     })()}
     <!-- ป้ายท้ายแถวรวมกล่องเดียว ชิดขวาเสมอ — ถ้าแถวแคบจนต้องขึ้นบรรทัดใหม่ ก็ยังชิดขวาของบรรทัดนั้น -->
-    <span style="margin-left:auto;display:inline-flex;align-items:center;gap:8px;flex-shrink:0;">${tag}${sqSetStatusChipHtml(sqSetKey(head))}</span>
+    <span style="margin-left:auto;display:inline-flex;align-items:center;gap:8px;flex-shrink:0;">${
+      // วันเวลาที่ใส่เครื่อง (จากระบบผลิต) ชิดขวา แบบเดียวกับการ์ดใบเลื่อยกำลังใช้งาน (ผู้ใช้ขอ 30 พ.ย. 69)
+      live && live.startedAt ? `<span style="font-size:11.5px;color:var(--text-3);white-space:nowrap;"
+        title="${escapeHtmlAttr('ใส่เครื่อง ' + live.machine + ' เมื่อ ' + prodSqFmtTime(live.startedAt) + ' (จากระบบผลิต)')}">ใส่ ${escapeHtmlAttr(prodSqFmtTime(live.startedAt))}</span>` : ''}${tag}${sqSetStatusChipHtml(sqSetKey(head))}</span>
   </div>`;
 }
 // ยอดผลิตของชุดจากระบบผลิต — หลังแต่งล่าสุด (lastService) และสะสม (ข้อมูลย้อนหลังที่ดึงได้ สูงสุด 1 ปี)
