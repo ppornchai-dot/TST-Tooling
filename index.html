@@ -2564,7 +2564,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-11-30.6';
+const APP_BUILD = '2026-11-30.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7375,6 +7375,8 @@ function planSawGrindAuto(idx) {
 //   fromNow = เริ่มไม่ก่อน "ตอนนี้" (วันตามปฏิทิน + เวลาปัจจุบัน) — ใบเลื่อยที่เพิ่งถอด
 //     เจอจริง 27 พ.ย. 69: ถอดใบ 130 ตอน 08:18 แต่วันทำงาน (dailyTodayIso) ยังเป็น 26 เพราะกะดึกค้าง
 //     จึงไปต่อท้ายคิววันที่ 26 เวลา 09:20 ซึ่งเป็นอดีตไปแล้ว
+//   ส่งเวลา (ISO) แทน true ได้ = เริ่มไม่ก่อนเวลานั้น — Roll SQ ใช้เวลาที่ระบบผลิตถอดชุด (ผู้ใช้ขอ 30 พ.ย. 69
+//     เดิมต่อท้ายคิวของวัน = 08:00 ทั้งที่ถอดชุดตอน 11:06)
 function planAutoTaskAtQueueEnd(workType, rollSet, rollIds, rolls, minutesList, withOverride, fromNow) {
   const minutes = minutesList.reduce((a, b) => a + (Number(b) || 0), 0);
   if (!rolls.length || !minutes) return null;
@@ -7394,7 +7396,8 @@ function planAutoTaskAtQueueEnd(workType, rollSet, rollIds, rolls, minutesList, 
   let date, startTime;
   if (fromNow) {
     // ตอนนี้ (ปฏิทินจริง) — คิวของวันนี้จบเลยตอนนี้ไปแล้ว = ต่อท้ายคิว · ไม่มีงาน/จบก่อนตอนนี้ = เริ่มตอนนี้เลย
-    const now = new Date();
+    const at = typeof fromNow === 'string' ? new Date(fromNow) : null;
+    const now = at && !isNaN(at) ? at : new Date();
     const nowDate = toISODate(now);
     const nowTime = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
     const q = planQueueEndFor(workType, nowDate, shiftKey);
@@ -7403,6 +7406,10 @@ function planAutoTaskAtQueueEnd(workType, rollSet, rollIds, rolls, minutesList, 
       // นอกเวลากะ (พัก/เลิกงาน/วันหยุด) เลื่อนไปต้นช่วงทำงานถัดไปให้
       const adv = advanceToShiftWindow(planScheduleShiftFor(workType, shiftKey), nowDate, nowTime, capsFor(nowDate), workType);
       date = adv.date; startTime = adv.time;
+      // ตกในช่วงพัก (พักเที่ยง/พักก่อน OT) — หน้าต่างกะไม่รู้จักช่วงพัก ใช้ตัวเดินแผนเลื่อนไปท้ายพักให้ (12:30 → 13:00)
+      const st = initPlanCursorState(date, startTime, planScheduleShiftFor(workType, shiftKey), capsFor(date));
+      const sm = /^(\d{1,2}):(\d{2})/.exec(startTime || '');
+      if (st && sm && st.cursor > (+sm[1]) * 60 + (+sm[2]) && st.cursor < 1440) startTime = planMinToHHMM(st.cursor);
     }
   } else {
     const q = planQueueEndFor(workType, dailyTodayIso(), shiftKey);
@@ -7534,7 +7541,8 @@ function sqAutoPlanRunNow() {
       const regMin = rolls.map(r => parseFloat(r.grindTime) || 0);
       const per = regMin.every(v => v > 0) ? 0 : sqAutoPlanMinutesFor(x.head.sizeSq);
       const minutes = regMin.map(v => v > 0 ? v : per);
-      const at = planAutoTaskAtQueueEnd('sq', setName, ids, rolls, minutes, regMin.some(v => !(v > 0)));
+      // เริ่มที่เวลาถอดชุด (ต่อท้ายคิวถ้าคิวของวันนั้นยังมีงานเลยเวลาถอดไปแล้ว · ถอดนอกเวลางานเลื่อนไปต้นช่วงทำงานถัดไป)
+      const at = planAutoTaskAtQueueEnd('sq', setName, ids, rolls, minutes, regMin.some(v => !(v > 0)), x.w.endedAt);
       rolls.forEach(r => { r.autoPlanFor = x.w.endedAt; });   // จดไว้แม้วางไม่ได้ — ไม่ต้องลองซ้ำทุกครั้งที่ดึงข้อมูล
       if (at) made.push({ key: x.key, label: sqSetFullLabel(x.head), ...at });
     });
