@@ -2564,7 +2564,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-11-30.4';
+const APP_BUILD = '2026-11-30.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7861,13 +7861,14 @@ async function renderProdWeightTooling(force) {
 
   // mc = เครื่องของหัวข้อที่ใบนี้อยู่ (เฉพาะใบเลื่อย) — ย่อหน้าเข้าไปใต้หัวข้อเครื่อง
   // และช่องแรกของแต่ละรอบแสดง "รอบที่" แทนชื่อเครื่อง (ซ้ำกับหัวข้อ) ยกเว้นรอบที่ไปเดินเครื่องอื่น
-  const groupHtml = (g, mc) => {
+  const groupHtml = (g, mc, latestEnd) => {
     const head = `<tr style="background:var(--bg-panel);">
       <td colspan="7" style="padding:9px 12px;${mc ? 'padding-left:22px;border-left:5px solid var(--accent);' : ''}">
         <span style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
           ${g.color ? `<span style="width:10px;height:10px;border-radius:50%;background:${g.color};box-shadow:inset 0 0 0 1px rgba(0,0,0,.2);"></span>` : ''}
           <b style="font-size:14px;color:var(--text-1);">${escapeHtmlAttr(g.title)}</b>
           <span style="font-size:12px;color:var(--text-3);">${escapeHtmlAttr(g.sub)}</span>
+          ${latestEnd ? '<span class="chip chip-red" style="font-size:11px;" title="ใบ/ชุดที่ถอดออกจากเครื่องนี้ล่าสุด">ถอดล่าสุด</span>' : ''}
         </span>
         <span style="float:right;font-size:12.5px;color:var(--text-2);">${g.rounds.length} รอบ ·
           <b>${escapeHtmlAttr(fmtTons2(g.kg / 1000))}</b> ตัน · <b>${escapeHtmlAttr(g.pcs.toLocaleString())}</b> เส้น</span>
@@ -7881,7 +7882,8 @@ async function renderProdWeightTooling(force) {
               ? ` <span class="chip chip-yellow" title="รอบนี้เดินที่เครื่อง ${escapeHtmlAttr(r.machine_id)} ไม่ใช่เครื่องของหัวข้อนี้">${escapeHtmlAttr(r.machine_id)}</span>` : ''}</td>`
         : `<td style="padding-left:26px;"><span class="chip chip-blue">${escapeHtmlAttr(r.machine_id || '—')}</span></td>`}
       <td>${escapeHtmlAttr(fmtT(r.started_at))}</td>
-      <td>${r.is_open ? '<span class="chip chip-yellow">ยังใช้อยู่</span>' : escapeHtmlAttr(fmtT(r.ended_at))}</td>
+      <td>${r.is_open ? '<span class="chip chip-yellow">ยังใช้อยู่</span>' : escapeHtmlAttr(fmtT(r.ended_at))
+        + (latestEnd && r.ended_at === latestEnd ? ' <span class="chip chip-red" style="font-size:11px;" title="ใบ/ชุดที่ถอดออกจากเครื่องนี้ล่าสุด">ถอดล่าสุด</span>' : '')}</td>
       <td style="max-width:320px;white-space:normal;font-size:12px;color:var(--text-2);">${escapeHtmlAttr(r.product_name || r.product_code || '—')}${
         r.product_source === 'mo' ? ' <span class="muted" title="ยังไม่มียอดผลิต — สินค้าตาม MO ที่ผูกไว้ตอนเปลี่ยน">(MO)</span>' : ''}</td>
       <td style="text-align:right;font-variant-numeric:tabular-nums;">${escapeHtmlAttr(fmtTons2((Number(r.kg) || 0) / 1000))}</td>
@@ -7903,23 +7905,37 @@ async function renderProdWeightTooling(force) {
       return String((last && last.machine_id) || '').trim() || 'ไม่ทราบเครื่อง';
     };
     const byMc = new Map();
-    // ในเครื่องเดียวกัน ใบ/ชุดที่ใส่เครื่องล่าสุดอยู่บนสุด
+    // เรียงตาม "ถอดล่าสุด" (ผู้ใช้ขอ 30 พ.ย. 69):
+    //   ในเครื่องเดียวกัน — ใบ/ชุดที่ยังใส่อยู่บนเครื่องขึ้นก่อน แล้วตามด้วยใบที่ถอดล่าสุด → ถอดก่อนหน้า
+    //   เครื่อง — เครื่องที่มีการถอดล่าสุดขึ้นก่อน (เครื่องที่ไม่ทราบอยู่ท้ายสุด)
     const lastStart = g => g.rounds.reduce((m, r) => String(r.started_at || '') > m ? String(r.started_at || '') : m, '');
-    list.slice().sort((a, b) => lastStart(b).localeCompare(lastStart(a)))
+    const lastEnd = g => g.rounds.reduce((m, r) => !r.is_open && String(r.ended_at || '') > m ? String(r.ended_at || '') : m, '');
+    const isOn = g => g.rounds.some(r => r.is_open);
+    list.slice().sort((a, b) => isOn(b) - isOn(a)
+        || (isOn(a) ? lastStart(b).localeCompare(lastStart(a)) : 0)
+        || lastEnd(b).localeCompare(lastEnd(a)) || lastStart(b).localeCompare(lastStart(a)))
       .forEach(g => { const m = mcOf(g); if (!byMc.has(m)) byMc.set(m, []); byMc.get(m).push(g); });
     const mcList = [...byMc.entries()]
-      .sort((a, b) => (a[0] === 'ไม่ทราบเครื่อง') - (b[0] === 'ไม่ทราบเครื่อง') || a[0].localeCompare(b[0], 'th', { numeric: true }))
-      .map(([mc, gs]) => ({ mc, gs, kg: gs.reduce((n, g) => n + g.kg, 0), pcs: gs.reduce((n, g) => n + g.pcs, 0),
-        rounds: gs.reduce((n, g) => n + g.rounds.length, 0) }));
+      .map(([mc, gs]) => {
+        // ใบที่ถอดล่าสุดของเครื่องนี้ — ใช้ติดป้าย "ถอดล่าสุด" และเรียงเครื่อง
+        const latest = gs.reduce((best, g) => lastEnd(g) > (best ? lastEnd(best) : '') ? g : best, null);
+        return { mc, gs, latest, latestEnd: latest ? lastEnd(latest) : '',
+          kg: gs.reduce((n, g) => n + g.kg, 0), pcs: gs.reduce((n, g) => n + g.pcs, 0),
+          rounds: gs.reduce((n, g) => n + g.rounds.length, 0) };
+      })
+      .sort((a, b) => (a.mc === 'ไม่ทราบเครื่อง') - (b.mc === 'ไม่ทราบเครื่อง') || b.latestEnd.localeCompare(a.latestEnd)
+        || a.mc.localeCompare(b.mc, 'th', { numeric: true }));
     const mcAnchor = mc => 'pw-saw-mc-' + String(mc).replace(/[^A-Za-z0-9]/g, '_');
     tableRows = mcList.map((x, i) => `${i ? '<tbody><tr><td colspan="7" style="padding:0;height:10px;background:var(--bg-surface);border:none;"></td></tr></tbody>' : ''}<tbody class="mc-box">
         <tr id="${mcAnchor(x.mc)}" style="scroll-margin-top:42px;"><td colspan="7" style="background:var(--bg-panel);padding:9px 14px;border:none;border-left:4px solid var(--accent);border-bottom:1px solid var(--border-light);">
           <span style="display:inline-flex;align-items:baseline;gap:8px;color:var(--text-1);">
             <span style="font-size:11.5px;font-weight:700;color:var(--text-3);">เครื่อง</span>
-            <span style="font-size:16px;font-weight:800;letter-spacing:.3px;">${escapeHtmlAttr(x.mc)}</span></span>
+            <span style="font-size:16px;font-weight:800;letter-spacing:.3px;">${escapeHtmlAttr(x.mc)}</span>
+            ${x.latest ? `<span style="font-size:12px;font-weight:700;color:var(--red);margin-left:6px;">ถอดล่าสุด ${
+              escapeHtmlAttr(fmtT(x.latestEnd))} · ${escapeHtmlAttr(x.latest.title)}</span>` : ''}</span>
           <span style="float:right;font-size:12.5px;font-weight:600;color:var(--text-2);line-height:24px;">${x.gs.length} ${unit} · ${x.rounds} รอบ ·
             ${escapeHtmlAttr(fmtTons2(x.kg / 1000))} ตัน · ${escapeHtmlAttr(x.pcs.toLocaleString())} เส้น</span>
-        </td></tr>` + x.gs.map(g => groupHtml(g, x.mc)).join('') + '</tbody>').join('');
+        </td></tr>` + x.gs.map(g => groupHtml(g, x.mc, g === x.latest ? x.latestEnd : '')).join('') + '</tbody>').join('');
   } else {
     tableRows = list.map(g => groupHtml(g)).join('');
   }
