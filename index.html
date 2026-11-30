@@ -2564,7 +2564,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-11-30.3';
+const APP_BUILD = '2026-11-30.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8057,35 +8057,18 @@ function renderToolingLife() {
     };
     // รายชื่อชุดใต้ตัวเลขในการ์ด — แบบเดียวกับแท็บ Roll (ผู้ใช้ขอ 26 พ.ย. 69)
     // ขนาด · สี ชุดที่ N ทางซ้าย ค่าที่ต้องดูทางขวา · บรรทัดล่างบอกแผนแต่งถ้ามี · กดแล้วไปที่ชุดนั้นในทะเบียน Roll SQ
-    const sqPlanOf = x => {
-      let best = null, allDone = true;
-      planTasks.forEach(t => {
-        if (t.workType !== 'sq' || t.rollSet !== SQ_PLAN_PREFIX + x.key) return;
-        const d = taskDisplayDate(t);
-        const done = planTaskProgressState(t) === 'done';
-        if (!done) allDone = false;
-        if (!best || d > best) best = d;
-      });
-      if (!best || best < addDaysIso(dailyTodayIso(), -30)) return null;   // แผนเก่าเกิน 30 วัน = รอบก่อน ไม่ต้องโชว์
-      return { date: best, done: allDone };
-    };
-    // รายการแบบเดียวกับแท็บ Roll: "• ขนาด สี ชุดที่ N ........ ค่า" แล้วบรรทัดแผนแต่ง (ถ้ามี) ใต้ชื่อ
+    // รายการแบบเดียวกับแท็บ Roll: "• ขนาด สี ชุดที่ N ........ ค่า"
+    // ไม่ต้องบอกสถานะแต่ง (แต่งเสร็จ/วางแผนแต่ง) ใต้ชื่อ — การ์ดนี้ดูอายุตาม OD อย่างเดียว (ผู้ใช้ขอ 30 พ.ย. 69)
     const setLines = (xs, rightOf) => xs.map(x => {
       const cm = sqColorMeta(x.head.color);
-      const plan = sqPlanOf(x);
       const right = rightOf(x);
       return `<div onclick="${jsCallAttr('goToSqSet', x.key)}" style="cursor:pointer;margin-bottom:2px;"
-        title="${escapeHtmlAttr(sqSetFullLabel(x.head) + ' · ' + right
-          + (plan ? ' · ' + (plan.done ? 'แต่งเสร็จแล้วเมื่อ ' : 'วางแผนแต่งไว้ — ตามแผนจะเสร็จวันที่ ') + fmtDateThai(parseISODate(plan.date)) : ' · ยังไม่ได้วางแผนแต่งชุดนี้')
-          + ' — กดเพื่อเปิดชุดนี้ในทะเบียน Roll SQ')}">
+        title="${escapeHtmlAttr(sqSetFullLabel(x.head) + ' · ' + right + ' — กดเพื่อเปิดชุดนี้ในทะเบียน Roll SQ')}">
         <div style="display:flex;gap:5px;align-items:baseline;">
           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">• ${
             escapeHtmlAttr(x.head.sizeSq || '—')} <span style="opacity:.75;">· ${escapeHtmlAttr(cm.label + ' ' + sqSetOrdinalLabel(x.head))}</span></span>
           <b style="flex:0 0 auto;">${escapeHtmlAttr(right)}</b>
         </div>
-        ${plan ? `<div style="margin-left:9px;font-size:10.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-          color:${plan.done ? 'var(--green)' : 'var(--accent)'};">${escapeHtmlAttr((plan.done ? '✓ แต่งเสร็จ ' : 'วางแผนแต่ง ')
-            + fmtDateThaiShort(parseISODate(plan.date)))}</div>` : ''}
       </div>`;
     }).join('');
     const mm = v => (Math.round(v * 100) / 100).toLocaleString();
