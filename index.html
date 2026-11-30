@@ -2564,7 +2564,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-11-30.1';
+const APP_BUILD = '2026-11-30.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4179,8 +4179,11 @@ function toolingCalendarCardHtml(kind) {
         const reg = sawReg.find(x => sawCodeKey(x.id) === sawCodeKey(code));
         dot = toolCalSawColor(code);
         shortName = 'รหัส ' + code;
-        longName = shortName + (reg && sawOdLabel(reg) ? ' · ' + sawOdLabel(reg) : '');
-        firstTip = longName + (r.product_name ? ' · ' + r.product_name : '') + (reg ? '' : ' (ไม่พบในทะเบียน)');
+        // บนแท่งแสดงจำนวนเส้นที่ตัดในรอบนั้นแทน OD (ผู้ใช้ขอ 30 พ.ย. 69) — OD ยังอยู่ในข้อความชี้ค้าง
+        const pcs = Number(r.pcs) || 0;
+        longName = shortName + (pcs > 0 ? ' · ' + pcs.toLocaleString() + ' เส้น' : '');
+        firstTip = shortName + (reg && sawOdLabel(reg) ? ' · ' + sawOdLabel(reg) : '')
+          + (r.product_name ? ' · ' + r.product_name : '') + (reg ? '' : ' (ไม่พบในทะเบียน)');
         click = jsCallAttr('goToSawBlade', code);
       }
       const txt = typeof rollColorTextOn === 'function' ? rollColorTextOn(dot) : '#fff';
