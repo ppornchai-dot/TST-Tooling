@@ -2564,7 +2564,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-11-30.2';
+const APP_BUILD = '2026-11-30.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7858,7 +7858,6 @@ async function renderProdWeightTooling(force) {
   const totKg = list.reduce((n, g) => n + g.kg, 0), totPcs = list.reduce((n, g) => n + g.pcs, 0);
   const label = kind === 'sq' ? 'ชุด' : 'ใบ';
   const fmtT = iso => iso ? prodSqFmtTime(iso) : '—';
-  const clipped = data.from !== fromIso;
 
   // mc = เครื่องของหัวข้อที่ใบนี้อยู่ (เฉพาะใบเลื่อย) — ย่อหน้าเข้าไปใต้หัวข้อเครื่อง
   // และช่องแรกของแต่ละรอบแสดง "รอบที่" แทนชื่อเครื่อง (ซ้ำกับหัวข้อ) ยกเว้นรอบที่ไปเดินเครื่องอื่น
@@ -7892,7 +7891,7 @@ async function renderProdWeightTooling(force) {
     </tr>`).join('');
     return head + rs;
   };
-  let tableRows, sawMcStrip = '';
+  let tableRows;
   if (kind === 'saw' || kind === 'sq') {
     // คั่นหัวข้อตามเครื่องก่อน — ใบเลื่อยใช้เครื่องตามทะเบียน · Roll SQ ย้ายเครื่องได้ จึงใช้เครื่องของรอบล่าสุดจากระบบผลิต
     const unit = kind === 'sq' ? 'ชุด' : 'ใบ';
@@ -7913,16 +7912,6 @@ async function renderProdWeightTooling(force) {
       .map(([mc, gs]) => ({ mc, gs, kg: gs.reduce((n, g) => n + g.kg, 0), pcs: gs.reduce((n, g) => n + g.pcs, 0),
         rounds: gs.reduce((n, g) => n + g.rounds.length, 0) }));
     const mcAnchor = mc => 'pw-saw-mc-' + String(mc).replace(/[^A-Za-z0-9]/g, '_');
-    // แถบสรุปรายเครื่องเหนือตาราง — กดแล้วเลื่อนไปที่หัวข้อเครื่องนั้น
-    sawMcStrip = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px;">${mcList.map(x => `
-      <button onclick="document.getElementById('${mcAnchor(x.mc)}').scrollIntoView({behavior:'smooth',block:'start'})"
-        style="cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:10px;
-               border:1px solid var(--accent);background:var(--bg-surface);color:var(--text-1);"
-        title="${escapeHtmlAttr('เครื่อง ' + x.mc + ' · ' + x.pcs.toLocaleString() + ' เส้น · ' + fmtTons2(x.kg / 1000) + ' ตัน')}">
-        <span style="background:var(--accent);color:#fff;font-weight:800;font-size:13px;padding:2px 9px;border-radius:6px;">${escapeHtmlAttr(x.mc)}</span>
-        <span style="font-size:12px;color:var(--text-2);text-align:left;line-height:1.35;"><b>${escapeHtmlAttr(x.pcs.toLocaleString())}</b> เส้น
-          <span style="color:var(--text-3);">· ${x.gs.length} ${unit} · ${x.rounds} รอบ</span></span>
-      </button>`).join('')}</div>`;
     tableRows = mcList.map((x, i) => `${i ? '<tbody><tr><td colspan="7" style="padding:0;height:10px;background:var(--bg-surface);border:none;"></td></tr></tbody>' : ''}<tbody class="mc-box">
         <tr id="${mcAnchor(x.mc)}" style="scroll-margin-top:42px;"><td colspan="7" style="background:var(--bg-panel);padding:9px 14px;border:none;border-left:4px solid var(--accent);border-bottom:1px solid var(--border-light);">
           <span style="display:inline-flex;align-items:baseline;gap:8px;color:var(--text-1);">
@@ -7942,12 +7931,8 @@ async function renderProdWeightTooling(force) {
       ${dashMiniKpi('น้ำหนักผลิตรวม', fmtTons2(totKg / 1000), 'var(--green)', 'ตัน')}
       ${dashMiniKpi('จำนวนผลิตรวม', totPcs.toLocaleString(), 'var(--amber)', 'เส้น')}
     </div>
-    <div style="font-size:11.5px;color:var(--text-3);margin:2px 2px 8px;">
-      ข้อมูลจากระบบผลิต ช่วง ${escapeHtmlAttr(fmtIsoDateThai(data.from))} – ${escapeHtmlAttr(fmtIsoDateThai(toIso))}${
-        clipped ? ' (ระบบผลิตดึงได้ไม่เกิน 1 ปีต่อครั้ง — ตัดเหลือ 1 ปีล่าสุดของช่วงที่เลือก)' : ''}${
-        kind === 'saw' ? ' · ระบบผลิตเริ่มบันทึกใบเลื่อยตั้งแต่ 9 พ.ย. 69' : ''} · เวลาเป็นเวลาไทย</div>
-    ${sawMcStrip}
-    <div class="card table-wrap table-wrap-sticky">
+    <!-- เดิมมีบรรทัดช่วงข้อมูลจากระบบผลิต + แถบสรุปรายเครื่อง ตรงนี้ — ผู้ใช้ขอเอาออก 30 พ.ย. 69 -->
+    <div class="card table-wrap table-wrap-sticky" style="margin-top:10px;">
       <table>
         <thead><tr>
           <th>${kind === 'saw' || kind === 'sq' ? 'รอบ' : 'เครื่อง'}</th><th>ใส่เครื่อง</th><th>ถอด</th><th>สินค้าที่ผลิต</th>
