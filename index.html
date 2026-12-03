@@ -2564,7 +2564,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-01.1';
+const APP_BUILD = '2026-12-03.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5506,6 +5506,64 @@ function getWorkingRollEntries(workType) {
       ? String(a.firstDate).localeCompare(String(b.firstDate)) : a.set.localeCompare(b.set, 'th'));
 }
 
+// ─── งานที่ทำเสร็จแล้วของวันนี้ (ผู้ใช้ขอ 3 ธ.ค. 69) — กลุ่ม "เสร็จวันนี้" ท้ายการ์ดกำลังแต่ง/ขัด/ลับคม ────
+// เฉพาะวันทำงานปัจจุบัน (dailyTodayIso) · ชิ้นที่กดจบแล้วนับเป็นของวันที่กดจบจริง (doneAtMs — มีตั้งแต่ 28 พ.ย. 69)
+// บันทึกเก่าที่ไม่มีเวลาจบ ใช้วันของงานแทน · งานที่กดเสร็จทั้งใบ (ไม่มีสถานะรายชิ้น) นับทุกชิ้นถ้าเป็นงานของวันนี้
+function dashDonePiecesToday(workType) {
+  const today = dailyTodayIso();
+  const out = [];
+  (planTasks || []).forEach(t => {
+    if (!t || t.workType !== workType || t.otherWork) return;
+    const d = taskDisplayDate(t);
+    const pieces = (dailyPieceStatus[d] || {})[t.id] || {};
+    const wholeDone = (dailyStatusByDate[d] || {})[t.id] === 'done';
+    (t.rollIds || []).forEach(idx => {
+      const entry = pieces[idx] || {};
+      let doneDay = null;
+      if (entry.status === 'done') {
+        const at = Number(entry.doneAtMs);
+        doneDay = isFinite(at) && at > 0 ? dailyTodayIso(new Date(at)) : d;
+      } else if (wholeDone && !entry.status) doneDay = d;   // กดเสร็จทั้งใบ ไม่ได้กดรายชิ้น
+      if (doneDay === today) out.push({ t, d, idx, entry });
+    });
+  });
+  return out;
+}
+// ยุบตาม ชุด + สี (แบบเดียวกับ getWorkingRollEntries) — ใช้กับการ์ด Roll แต่ง/ขัด และ Roll SQ · งานแทรกที่เสร็จวันนี้ต่อท้าย
+function dashDoneTodayEntries(workType) {
+  const today = dailyTodayIso();
+  const byKey = new Map();
+  dashDonePiecesToday(workType).forEach(({ t, d, idx, entry }) => {
+    const colorKey = t.rollColor || NO_COLOR_KEY;
+    const key = t.rollSet + '|' + colorKey;
+    if (!byKey.has(key)) {
+      const colorMeta = colorKey === NO_COLOR_KEY ? null : getSetPalette(t.rollSet).find(c => c.key === colorKey);
+      byKey.set(key, { set: t.rollSet, colorKey, cat: 'done',
+        colorLabel: colorMeta ? colorMeta.label : 'ไม่ระบุสี', dot: colorMeta ? colorMeta.dot : '#9CA3AF',
+        ids: new Set(), lastEnd: '', taskId: t.id, taskDate: d, workType: t.workType, firstDate: today, dayCount: 1 });
+    }
+    const e = byKey.get(key);
+    e.ids.add(t.id + ':' + idx);
+    const end = String(entry.endTime || '');
+    if (end >= e.lastEnd) { e.lastEnd = end; e.taskId = t.id; e.taskDate = d; }
+  });
+  const list = [...byKey.values()].map(e => ({ ...e, done: e.ids.size, total: e.ids.size, doing: 0, remainAmt: 0,
+    detailNote: 'เสร็จวันนี้ ' + e.ids.size + ' ชิ้น' + (e.lastEnd ? ' · จบล่าสุด ' + e.lastEnd : ''),
+    badge: '✓ เสร็จ ' + e.ids.size + ' ชิ้น' }));
+  (dailyChecklistTasks || []).forEach(t => {
+    if (insertTaskWorkType(t) !== workType) return;
+    const d = t.date || today;
+    if (d !== today || (dailyStatusByDate[d] || {})[t.id] !== 'done') return;
+    const a = (dailyActualTimes[d] || {})[t.id] || {};
+    list.push({ set: insertTaskLabel(t) || 'งานแทรก', colorKey: NO_COLOR_KEY, cat: 'done', colorLabel: 'งานแทรก',
+      dot: 'var(--text-3)', done: 1, total: 1, doing: 0, firstDate: today, dayCount: 1, lastEnd: String(a.endTime || ''),
+      insert: true, taskId: t.id, taskDate: d, workType, badge: '✓ เสร็จ',
+      detailNote: [a.endTime ? 'จบ ' + a.endTime : '', t.who ? String(t.who) : ''].filter(Boolean).join(' · ') });
+  });
+  // จบล่าสุดอยู่บนสุด
+  return list.sort((a, b) => String(b.lastEnd).localeCompare(String(a.lastEnd)));
+}
+
 // ชุดที่ยังไม่กดเริ่มจะแสดงแบบจาง (พื้นใส ขอบประ) + ป้าย "รอเริ่ม" ให้แยกออกจากชุดที่ทำอยู่จริงได้ทันที
 function dashRollWorkingChipHtml(e, accentVar, bgVar) {
   // งานที่เหลือ เป็นสัดส่วนของเวลาต่อชิ้น ("0.3 ชิ้น" ไม่ใช่ปัดเป็น 0 หรือ 1)
@@ -5515,13 +5573,14 @@ function dashRollWorkingChipHtml(e, accentVar, bgVar) {
   const unit = e.unit || 'ชิ้น';   // ใบเลื่อยนับเป็น "ใบ"
   // รวมทุกวันที่วางแผนไว้แล้ว จึงต้องบอกวันด้วย ไม่งั้นไม่รู้ว่าของวันไหน
   // ชุดเดียวกันอาจถูกวางแผนไว้หลายวัน — แสดงวันแรกสุดแล้วต่อท้ายว่ามีอีกกี่วัน
-  const dateNote = e.firstDate
+  const dateNote = e.firstDate && e.cat !== 'done'
     ? ` · ${escapeHtmlAttr(fmtDateThaiShort(parseISODate(e.firstDate)))}${e.dayCount > 1 ? ` +${e.dayCount - 1} วัน` : ''}`
     : '';
   const style = {
     late:  { border: '1px solid var(--red)',      bg: 'var(--red-dim)',  badge: e.badge || (e.insert ? 'ค้าง' : `ค้าง ${remain} ${unit}`),   badgeColor: 'var(--red)' },
     doing: { border: `1px solid ${accentVar}`,    bg: bgVar,             badge: e.badge || (e.insert ? 'กำลังทำ' : `เหลือ ${remain} ${unit}`), badgeColor: accentVar },
     wait:  { border: `1px dashed ${accentVar}`,   bg: 'transparent',     badge: e.badge || (e.insert ? 'รอทำ' : `รอทำ ${remain} ${unit}`),   badgeColor: 'var(--text-3)' },
+    done:  { border: '1px solid var(--green)',    bg: 'var(--green-dim)', badge: e.badge || '✓ เสร็จ',                                          badgeColor: 'var(--green)' },
   }[e.cat];
   // งานแทรกไม่ได้นับเป็นชิ้น Roll — ใช้คำอธิบายของตัวเอง (ดู detailNote ใน getWorkingRollEntries)
   const detail = e.detailNote || (e.cat === 'wait' ? `ตามแผน ${e.total} ${unit}` : `เสร็จ ${e.done}/${e.total} ${unit}`);
@@ -5537,7 +5596,7 @@ function dashRollWorkingChipHtml(e, accentVar, bgVar) {
     onmouseover="this.style.filter='brightness(0.97)'" onmouseout="this.style.filter='none'"
     title="${escapeHtmlAttr((e.taskId ? 'ไปที่งานประจำวัน' + (e.firstDate ? ' วันที่ ' + fmtDateThai(parseISODate(e.firstDate)) : '')
       : 'ดูรายละเอียดในทะเบียน Tooling')
-      + (e.insert || e.unit ? '' : ' · กดเริ่มค้างไว้ ' + e.doing + ' ชิ้น'
+      + (e.insert || e.unit || e.cat === 'done' ? '' : ' · กดเริ่มค้างไว้ ' + e.doing + ' ชิ้น'
           + ' · งานที่เหลือคิดเป็นสัดส่วนของเวลาต่อชิ้น ชิ้นที่ทำได้ครึ่งเดียวนับเป็น 0.5 ชิ้น'))}">
     ${e.dot ? `<span style="width:9px;height:9px;border-radius:50%;background:${e.dot};flex-shrink:0;"></span>` : ''}
     <span style="flex:1;min-width:0;">
@@ -5556,6 +5615,8 @@ const ROLL_WORK_CAT_META = [
   { cat: 'late',  label: 'งานค้าง',  color: 'var(--red)',    bg: 'var(--red-dim)' },
   { cat: 'doing', label: 'กำลังทำ',  color: null,            bg: null },
   { cat: 'wait',  label: 'รอทำ',     color: 'var(--accent)', bg: 'var(--accent-glow)' },
+  // งานที่ทำเสร็จแล้วของวันนี้ — ไม่นับรวมในตัวเลขชุดที่กำลังทำบนหัวการ์ด (ดู dashDoneTodayEntries)
+  { cat: 'done',  label: 'เสร็จวันนี้', color: 'var(--green)', bg: 'var(--green-dim)' },
 ];
 
 // กดการ์ดงานใน Dashboard แล้วเด้งไปหางานตามแผนนั้น — สลับหน้า/ประเภทงาน/วันให้ตรง แล้วไฮไลต์การ์ดงาน
@@ -5670,11 +5731,11 @@ function renderDashboardWorkingRoll() {
   ].forEach(cfg => {
     const el = document.getElementById(cfg.listId);
     if (!el) return;
-    const entries = getWorkingRollEntries(cfg.workType);
+    const entries = getWorkingRollEntries(cfg.workType).concat(dashDoneTodayEntries(cfg.workType));
     const groups = ROLL_WORK_CAT_META.map(m => ({ ...m, list: entries.filter(e => e.cat === m.cat) }));
     const countEl = document.getElementById(cfg.countId);
     if (countEl) {
-      countEl.textContent = entries.length;
+      countEl.textContent = entries.filter(e => e.cat !== 'done').length;
       // บอกแยกด้วยว่าค้างกี่ชุด ทำอยู่กี่ชุด รอทำกี่ชุด ไม่งั้นตัวเลขรวมจะดูเหมือนกำลังทำทั้งหมด
       const note = document.getElementById(cfg.countId + '-note');
       if (note) note.textContent = entries.length
@@ -6272,7 +6333,7 @@ function dashSqStatusCardHtml(sets, { title, color, groups, emptyText, maxHeight
 function dashSqWorkingCardHtml(sets) {
   const accent = 'var(--amber)', accentBg = 'var(--amber-dim)';
   const headOf = setName => (toolingData.sq || []).find(r => sqSetKey(r) === sqPlanSetKeyOf(setName)) || null;
-  const planned = getWorkingRollEntries('sq').map(e => {
+  const planned = getWorkingRollEntries('sq').concat(dashDoneTodayEntries('sq')).map(e => {
     if (e.insert || !isSqPlanSet(e.set)) return e;
     const h = headOf(e.set);
     const cm = sqColorMeta(h && h.color);
@@ -6294,7 +6355,7 @@ function dashSqWorkingCardHtml(sets) {
     <div class="card-header">
       <span class="card-title" style="font-size:17px;color:${accent};display:inline-flex;align-items:center;gap:8px;">
         <span style="width:11px;height:11px;border-radius:50%;background:${accent};"></span>ชุด Roll SQ กำลังแต่ง</span>
-      <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${accent};">${entries.length}</b> ชุด${escapeHtmlAttr(dashWorkingCountNote(entries))}</span>
+      <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${accent};">${entries.filter(e => e.cat !== 'done').length}</b> ชุด${escapeHtmlAttr(dashWorkingCountNote(entries))}</span>
     </div>
     <div style="padding:4px 14px 10px;">
       ${entries.length ? dashWorkingGroupsHtml(entries, accent, accentBg, 'ชุด')
@@ -7074,7 +7135,20 @@ function sawWorkingCardHtml() {
         e.minutes ? e.minutes + ' นาที' : '', e.task.workerId ? workerName(e.task.workerId) : ''].filter(Boolean).map(escapeHtmlAttr).join(' · '),
     };
   });
-  const insertEntries = getWorkingRollEntries('saw').filter(e => e.insert);
+  // ใบที่ลับเสร็จวันนี้ — แยกรายใบเหมือนใบที่กำลังลับ อยู่ใต้เครื่องลับของใบนั้น
+  const sawReg = (toolingData || {}).saw || [];
+  const doneEntries = dashDonePiecesToday('saw').map(({ t, d, idx, entry }) => {
+    const r = sawReg[idx] || { id: String(idx) };
+    return { grinder: sawGrinderNo(r.machine) || 1, set: 'ใบเลื่อย รหัส ' + (r.id || '—'),
+      colorLabel: [sawThickLabel(r), sawOdLabel(r)].filter(x => x && x !== '—').join(' · '),
+      dot: null, cat: 'done', unit: 'ใบ', done: 1, total: 1, doing: 0, remainAmt: 0, lastEnd: String(entry.endTime || ''),
+      firstDate: d, dayCount: 1, taskId: t.id, taskDate: d, workType: 'saw', badge: '✓ เสร็จ',
+      detailNote: [entry.endTime ? 'จบ ' + entry.endTime : '', entry.doneBy || (t.workerId ? workerName(t.workerId) : '')]
+        .filter(Boolean).map(escapeHtmlAttr).join(' · ') };
+  }).sort((a, b) => b.lastEnd.localeCompare(a.lastEnd));
+  sawEntries.push(...doneEntries);
+  const insertEntries = getWorkingRollEntries('saw').filter(e => e.insert)
+    .concat(dashDoneTodayEntries('saw').filter(e => e.insert));
   const entries = sawEntries.concat(insertEntries);
   // แยกเครื่องลับ 1 (ซ้าย) กับ 2 (ขวา) — สองเครื่องทำพร้อมกัน (ผู้ใช้ขอ 25 พ.ย. 69) · จอแคบเรียงบน-ล่าง
   const laneCol = g => {
@@ -7084,7 +7158,7 @@ function sawWorkingCardHtml() {
       <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px;">
         <span style="font-size:15px;font-weight:800;color:${c};">⚙ เครื่องลับ ${g}</span>
         <span style="font-size:11.5px;color:var(--text-3);">ใบของ ${escapeHtmlAttr(sawGrinderMachines(g).join(', '))}</span>
-        <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${c};">${list.length}</b> ใบ</span>
+        <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${c};">${list.filter(e => e.cat !== 'done').length}</b> ใบ</span>
       </div>
       ${list.length ? dashWorkingGroupsHtml(list, accent, accentBg, 'ใบ')
         : '<div style="padding:12px;text-align:center;color:var(--text-3);font-size:12.5px;">ไม่มีใบที่กำลังลับหรือวางแผนไว้</div>'}
@@ -7094,7 +7168,7 @@ function sawWorkingCardHtml() {
     <div class="card-header">
       <span class="card-title" style="font-size:17px;color:${accent};display:inline-flex;align-items:center;gap:8px;">
         <span style="width:11px;height:11px;border-radius:50%;background:${accent};"></span>ใบเลื่อยกำลังลับคม</span>
-      <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${accent};">${entries.length}</b> ใบ${escapeHtmlAttr(dashWorkingCountNote(entries))}</span>
+      <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${accent};">${entries.filter(e => e.cat !== 'done').length}</b> ใบ${escapeHtmlAttr(dashWorkingCountNote(entries))}</span>
     </div>
     <div style="padding:4px 14px 10px;">
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:6px;">
@@ -7102,7 +7176,7 @@ function sawWorkingCardHtml() {
       </div>
       ${insertEntries.length ? `<div style="margin-top:10px;">${dashWorkingGroupsHtml(insertEntries, accent, accentBg, 'ใบ')}</div>` : ''}
       <div style="font-size:11px;color:var(--text-3);margin-top:6px;">
-        แสดงงานลับคมตามแผนที่ยังไม่เสร็จ (รวมของวันนี้และวันข้างหน้า) แยกรายใบ · กดที่ใบเพื่อไปกดเริ่ม/จบงานในหน้างานประจำวัน</div>
+        แสดงงานลับคมตามแผนที่ยังไม่เสร็จ (รวมของวันนี้และวันข้างหน้า) และใบที่ลับเสร็จวันนี้ แยกรายใบ · กดที่ใบเพื่อไปกดเริ่ม/จบงานในหน้างานประจำวัน</div>
     </div>
   </div>`;
 }
