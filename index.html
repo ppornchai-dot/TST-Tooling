@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.17';
+const APP_BUILD = '2026-12-03.18';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5706,6 +5706,18 @@ function dashDonePiecesToday(workType) {
   });
   return out;
 }
+// เวลารวมของหลายชิ้นในกลุ่ม = เวลาทำงานในช่วงที่ "มีชิ้นใดชิ้นหนึ่งกำลังทำ" — ชิ้นที่ทำพร้อมกัน (เช่น R/L ของ Roll SQ
+// เริ่ม–จบพร้อมกัน) ไม่นับซ้ำ · หักพักเที่ยง/นอกเวลางาน (planWorkMinutesBetween) · หักพักงานเฉพาะช่วงที่ทำชิ้นเดียว
+function dashDoneWorkedMinutes(iv) {
+  const xs = iv.slice().sort((p, q) => p.a - q.a);
+  const merged = [];
+  xs.forEach(x => {
+    const last = merged[merged.length - 1];
+    if (last && x.a <= last.b) { last.b = Math.max(last.b, x.b); last.n++; }
+    else merged.push({ a: x.a, b: x.b, t: x.t, paused: x.paused, n: 1 });
+  });
+  return merged.reduce((sum, m) => sum + Math.max(0, planWorkMinutesBetween(m.t, m.a, m.b).worked - (m.n === 1 ? m.paused : 0)), 0);
+}
 // ยุบตาม ชุด + สี (แบบเดียวกับ getWorkingRollEntries) — ใช้กับการ์ด Roll แต่ง/ขัด และ Roll SQ · งานแทรกที่เสร็จวันนี้ต่อท้าย
 function dashDoneTodayEntries(workType) {
   const today = dailyTodayIso();
@@ -5717,16 +5729,35 @@ function dashDoneTodayEntries(workType) {
       const colorMeta = colorKey === NO_COLOR_KEY ? null : getSetPalette(t.rollSet).find(c => c.key === colorKey);
       byKey.set(key, { set: t.rollSet, colorKey, cat: 'done',
         colorLabel: colorMeta ? colorMeta.label : 'ไม่ระบุสี', dot: colorMeta ? colorMeta.dot : '#9CA3AF',
-        ids: new Set(), lastEnd: '', taskId: t.id, taskDate: d, workType: t.workType, firstDate: today, dayCount: 1, whoSet: new Set() });
+        ids: new Set(), lastEnd: '', taskId: t.id, taskDate: d, workType: t.workType, firstDate: today, dayCount: 1, whoSet: new Set(),
+        firstStartMs: null, firstStart: '', iv: [] });
     }
     const e = byKey.get(key);
+    if (e.ids.has(t.id + ':' + idx)) return;
     e.ids.add(t.id + ':' + idx);
+    // เวลาเริ่มแรกสุด–จบล่าสุด และเวลารวมของชิ้นที่เสร็จวันนี้ (ผู้ใช้ขอ 3 ธ.ค. 69 — แบบเดียวกับการ์ดใบเลื่อย)
+    const sMs = entry.startTime ? pieceStartMs(t, entry) : null;
+    if (sMs != null && (e.firstStartMs == null || sMs < e.firstStartMs)) { e.firstStartMs = sMs; e.firstStart = entry.startTime; }
+    // ช่วงเวลาที่ทำชิ้นนี้ — เก็บไว้รวมเป็นเวลารวมของกลุ่ม (ดู dashDoneWorkedMinutes)
+    if (sMs != null && entry.endTime) {
+      const gross = actualMinutesBetween(entry.startTime, entry.endTime);
+      const b = Number(entry.doneAtMs) > sMs ? Number(entry.doneAtMs) : (gross != null ? sMs + gross * 60000 : null);
+      if (b != null) e.iv.push({ a: sMs, b, t, paused: Math.max(0, parseFloat(entry.pausedMin) || 0) });
+    }
     dashWhoAdd(e.whoSet, entry.doneBy || entry.startBy || dashTaskWorkerName(t));
+    // จบล่าสุดเทียบด้วยเวลาจริง (doneAtMs) — เทียบข้อความ HH:MM ผิดเมื่อคร่อมเที่ยงคืน
     const end = String(entry.endTime || '');
-    if (end >= e.lastEnd) { e.lastEnd = end; e.taskId = t.id; e.taskDate = d; }
+    const endMs = Number(entry.doneAtMs) > 0 ? Number(entry.doneAtMs) : null;
+    const later = endMs != null && e.lastEndMs != null ? endMs >= e.lastEndMs : end >= e.lastEnd;
+    if (later) { e.lastEnd = end; e.lastEndMs = endMs; e.taskId = t.id; e.taskDate = d; }
   });
   const list = [...byKey.values()].map(e => ({ ...e, who: [...e.whoSet], done: e.ids.size, total: e.ids.size, doing: 0, remainAmt: 0,
-    detailNote: 'เสร็จวันนี้ ' + e.ids.size + ' ชิ้น' + (e.lastEnd ? ' · จบล่าสุด ' + e.lastEnd : ''),
+    detailNote: 'เสร็จวันนี้ ' + e.ids.size + ' ชิ้น'
+      // เริ่มตั้งแต่วันทำงานก่อนหน้า (งานคร่อมวัน) — บอกวันไว้หน้าเวลาเริ่ม ไม่งั้น "เริ่ม 15:02 – จบ 09:53" อ่านแล้วงง
+      + (e.firstStart && e.lastEnd ? ' · เริ่ม ' + (e.firstStartMs != null && dailyTodayIso(new Date(e.firstStartMs)) !== today
+            ? fmtDateThaiShort(parseISODate(dailyTodayIso(new Date(e.firstStartMs)))) + ' ' : '') + e.firstStart + ' – จบ ' + e.lastEnd
+        : e.lastEnd ? ' · จบล่าสุด ' + e.lastEnd : '')
+      + (e.iv.length ? ' · รวม ' + dashDoneWorkedMinutes(e.iv).toLocaleString() + ' นาที' : ''),
     badge: '✓ เสร็จ ' + e.ids.size + ' ชิ้น' }));
   (dailyChecklistTasks || []).forEach(t => {
     if (insertTaskWorkType(t) !== workType) return;
