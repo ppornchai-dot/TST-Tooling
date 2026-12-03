@@ -2564,7 +2564,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.1';
+const APP_BUILD = '2026-12-03.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5611,12 +5611,13 @@ function dashRollWorkingChipHtml(e, accentVar, bgVar) {
 }
 
 // color/bg = null คือใช้สี accent ของการ์ดนั้น (แต่ง = เหลือง, ขัด = ม่วง) ให้หัวข้อ "กำลังทำ" เข้ากับการ์ด
+// ลำดับหัวข้อบนการ์ด = ลำดับในอาร์เรย์นี้: เสร็จวันนี้ → กำลังทำ → งานค้าง → รอทำ (ผู้ใช้ขอ 3 ธ.ค. 69)
 const ROLL_WORK_CAT_META = [
-  { cat: 'late',  label: 'งานค้าง',  color: 'var(--red)',    bg: 'var(--red-dim)' },
-  { cat: 'doing', label: 'กำลังทำ',  color: null,            bg: null },
-  { cat: 'wait',  label: 'รอทำ',     color: 'var(--accent)', bg: 'var(--accent-glow)' },
   // งานที่ทำเสร็จแล้วของวันนี้ — ไม่นับรวมในตัวเลขชุดที่กำลังทำบนหัวการ์ด (ดู dashDoneTodayEntries)
   { cat: 'done',  label: 'เสร็จวันนี้', color: 'var(--green)', bg: 'var(--green-dim)' },
+  { cat: 'doing', label: 'กำลังทำ',  color: null,            bg: null },
+  { cat: 'late',  label: 'งานค้าง',  color: 'var(--red)',    bg: 'var(--red-dim)' },
+  { cat: 'wait',  label: 'รอทำ',     color: 'var(--accent)', bg: 'var(--accent-glow)' },
 ];
 
 // กดการ์ดงานใน Dashboard แล้วเด้งไปหางานตามแผนนั้น — สลับหน้า/ประเภทงาน/วันให้ตรง แล้วไฮไลต์การ์ดงาน
