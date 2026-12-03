@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.15';
+const APP_BUILD = '2026-12-03.16';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7358,8 +7358,14 @@ function sawWorkingCardHtml() {
       colorLabel: [sawThickLabel(r), sawOdLabel(r)].filter(x => x && x !== '—').join(' · '),
       dot: null, cat: 'done', unit: 'ใบ', done: 1, total: 1, doing: 0, remainAmt: 0, lastEnd: String(entry.endTime || ''),
       firstDate: d, dayCount: 1, taskId: t.id, taskDate: d, workType: 'saw', badge: '✓ เสร็จ',
-      detailNote: [entry.endTime ? 'จบ ' + entry.endTime : '', entry.doneBy || (t.workerId ? workerName(t.workerId) : '')]
-        .filter(Boolean).map(escapeHtmlAttr).join(' · ') };
+      // เวลาเริ่ม–จบ และเวลารวม (ผู้ใช้ขอ 3 ธ.ค. 69) — เวลารวมหักพักงาน/พักเที่ยง/นอกเวลางาน (ตัวเดียวกับ "ทำจริง" หน้างานประจำวัน)
+      detailNote: (() => {
+        const wm = pieceWorkedMinutes(t, entry);
+        const range = entry.startTime && entry.endTime ? 'เริ่ม ' + entry.startTime + ' – จบ ' + entry.endTime
+          : entry.endTime ? 'จบ ' + entry.endTime : '';
+        return [range, wm != null ? 'รวม ' + wm.toLocaleString() + ' นาที' : '',
+          entry.doneBy || (t.workerId ? workerName(t.workerId) : '')].filter(Boolean).map(escapeHtmlAttr).join(' · ');
+      })() };
   }).sort((a, b) => b.lastEnd.localeCompare(a.lastEnd));
   sawEntries.push(...doneEntries);
   const insertEntries = getWorkingRollEntries('saw').filter(e => e.insert)
