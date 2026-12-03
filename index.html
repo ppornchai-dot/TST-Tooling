@@ -2566,7 +2566,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.7';
+const APP_BUILD = '2026-12-03.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7996,6 +7996,40 @@ function sqSizeMatchesProd(sizeSq, prodKey) {
   return k === prodKey || SQ_PROD_SIZE_ALIAS[prodKey] === k;
 }
 
+// ประวัติ OD หลังลับคมของใบเลื่อย — ค่าที่ช่างกรอกตอนตรวจหลังลับ (ลงไว้ที่ชิ้นงานของงานลับคม measuredSize)
+// คืน Map รหัสใบ (sawCodeKey) → [{ ms, od, date }] เรียงตามเวลา · เวลา = วันของงาน + เวลาจบชิ้นนั้น (เวลาไทย)
+function sawOdHistoryByCode() {
+  const reg = (toolingData || {}).saw || [];
+  const sawTaskIds = new Set((planTasks || []).filter(t => t && t.workType === 'saw').map(t => t.id));
+  const out = new Map();
+  Object.keys(dailyPieceStatus || {}).forEach(d => {
+    Object.keys(dailyPieceStatus[d] || {}).forEach(tid => {
+      if (!sawTaskIds.has(tid)) return;
+      const byIdx = dailyPieceStatus[d][tid] || {};
+      Object.keys(byIdx).forEach(i => {
+        const e = byIdx[i] || {};
+        const od = parseMeasuredSawOd(e.measuredSize);
+        const r = reg[Number(i)];
+        if (od == null || !r) return;
+        let ms = e.doneAtMs || null;
+        if (!ms) {
+          const m = /^(\d{1,2}):(\d{2})/.exec(String(e.endTime || ''));
+          ms = Date.parse(d + 'T' + (m ? m[1].padStart(2, '0') + ':' + m[2] : '23:59') + ':00+07:00');
+          if (m && +m[1] < 5) ms += 86400000;   // จบหลังเที่ยงคืน (กะดึก) = เช้าวันถัดไปตามปฏิทิน
+        }
+        if (!isFinite(ms)) return;
+        const k = sawCodeKey(r.id);
+        if (!out.has(k)) out.set(k, []);
+        out.get(k).push({ ms, od, date: d });
+      });
+    });
+  });
+  out.forEach(list => list.sort((a, b) => a.ms - b.ms));
+  return out;
+}
+// วันแรกที่มีบันทึก OD หลังลับ — รอบที่ใส่ก่อนวันนั้นไม่มีข้อมูลให้ย้อนดู
+const SAW_OD_LOG_FROM_LABEL = '18 พ.ย. 69';
+
 var prodToolingRenderGen = 0;
 async function renderProdWeightTooling(force) {
   const el = document.getElementById('pw-panel-tooling');
@@ -8066,6 +8100,19 @@ async function renderProdWeightTooling(force) {
   const totKg = list.reduce((n, g) => n + g.kg, 0), totPcs = list.reduce((n, g) => n + g.pcs, 0);
   const label = kind === 'sq' ? 'ชุด' : 'ใบ';
   const fmtT = iso => iso ? prodSqFmtTime(iso) : '—';
+  // OD ของการใช้แต่ละรอบ (ใบเลื่อย — ผู้ใช้ขอ 3 ธ.ค. 69) = OD หลังลับคมครั้งล่าสุดก่อนเวลาใส่รอบนั้น
+  const sawOdHist = kind === 'saw' ? sawOdHistoryByCode() : null;
+  const sawRoundOdHtml = r => {
+    if (!sawOdHist) return '';
+    const at = Date.parse(r.started_at || '');
+    const list = sawOdHist.get(sawCodeKey(r.code)) || [];
+    let hit = null;
+    if (isFinite(at)) list.forEach(x => { if (x.ms <= at) hit = x; });
+    return hit
+      ? ` <span style="font-size:11.5px;font-weight:800;padding:1px 8px;border-radius:99px;white-space:nowrap;margin-left:4px;
+          background:var(--accent-glow);color:var(--accent);" title="${escapeHtmlAttr('OD ตอนใส่รอบนี้ — วัดหลังลับคมวันที่ ' + fmtDateThai(parseISODate(hit.date)))}">OD ${escapeHtmlAttr(hit.od)}</span>`
+      : ` <span style="font-size:11px;color:var(--text-3);margin-left:4px;" title="${escapeHtmlAttr('ไม่มีบันทึก OD หลังลับคมก่อนรอบนี้ (เริ่มบันทึก ' + SAW_OD_LOG_FROM_LABEL + ')')}">OD —</span>`;
+  };
 
   // mc = เครื่องของหัวข้อที่ใบนี้อยู่ (เฉพาะใบเลื่อย) — ย่อหน้าเข้าไปใต้หัวข้อเครื่อง
   // และช่องแรกของแต่ละรอบแสดง "รอบที่" แทนชื่อเครื่อง (ซ้ำกับหัวข้อ) ยกเว้นรอบที่ไปเดินเครื่องอื่น
@@ -8085,7 +8132,7 @@ async function renderProdWeightTooling(force) {
     const asc = g.rounds.slice().sort((a, b) => String(a.started_at).localeCompare(String(b.started_at)));
     const rs = (mc ? asc.map((r, i) => [r, i]).reverse() : asc.map((r, i) => [r, i])).map(([r, i]) => `<tr>
       ${mc
-        ? `<td style="padding-left:40px;border-left:5px solid var(--accent);white-space:nowrap;"><span style="font-size:12px;color:var(--text-3);">รอบที่ ${i + 1}</span>${
+        ? `<td style="padding-left:40px;border-left:5px solid var(--accent);white-space:nowrap;"><span style="font-size:12px;color:var(--text-3);">รอบที่ ${i + 1}</span>${sawRoundOdHtml(r)}${
             String(r.machine_id || '').trim() && String(r.machine_id).trim() !== mc
               ? ` <span class="chip chip-yellow" title="รอบนี้เดินที่เครื่อง ${escapeHtmlAttr(r.machine_id)} ไม่ใช่เครื่องของหัวข้อนี้">${escapeHtmlAttr(r.machine_id)}</span>` : ''}</td>`
         : `<td style="padding-left:26px;"><span class="chip chip-blue">${escapeHtmlAttr(r.machine_id || '—')}</span></td>`}
