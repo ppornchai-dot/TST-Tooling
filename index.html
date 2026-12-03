@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.13';
+const APP_BUILD = '2026-12-03.14';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8750,6 +8750,81 @@ function renderSqInUsePicker() {
 
 // ชุดที่ยังไม่ได้ตั้งสถานะจะนับเป็น "พร้อมใช้งาน" ตามค่าเริ่มต้น (ไม่มีคีย์ = ready)
 // ตอนเริ่มใช้งานจึงจะขึ้นเกือบทุกชุด แล้วค่อยๆ ลดลงเมื่อตั้งสถานะจริงในทะเบียน — ใส่กล่องเลื่อนไว้
+// การ์ด "Roll SQ ถึงอายุ / ใกล้หมด (OD)" — รูปแบบเดียวกับการ์ดน้ำหนักเฝ้าระวังของแท็บ Roll (ผู้ใช้ขอ 3 ธ.ค. 69)
+//   หัวกลุ่มแถบสี (ถึงอายุแล้ว แดง · ใกล้หมด ≤ 10 mm เหลือง) · แถวละชุด กรอบสีตามกลุ่ม
+//   บรรทัดล่าง: ป้ายสี · ค่า OD รายลูก (R/L) เทียบ OD หมดอายุ · ขวา: สถานะชุดตอนนี้ + แผนแต่ง · กดแล้วไปชุดนั้นในทะเบียน
+const SQ_OD_NEAR_MM = 10;   // เกณฑ์เดียวกับ "ใกล้หมดอายุ" ในหน้าอายุ Tooling (SQ_OD_WARN_MM)
+function dashSqOdLifeCardHtml(sets, unmeasured) {
+  const marginOf = set => {
+    let m = null;
+    set.forEach(r => { const c = sqNum(r.odCur), mn = sqNum(r.odMin);
+      if (c != null && mn != null) { const v = Math.round((c - mn) * 100) / 100; if (m == null || v < m) m = v; } });
+    return m;
+  };
+  const rows = (sets || []).filter(st => st[0]).map(st => ({ st, head: st[0], margin: marginOf(st), hit: st.filter(sqOdExpired).length }));
+  const over = rows.filter(x => x.hit).sort((p, q) => p.margin - q.margin);
+  const near = rows.filter(x => !x.hit && x.margin != null && x.margin <= SQ_OD_NEAR_MM).sort((p, q) => p.margin - q.margin);
+  const total = over.length + near.length;
+  const fmt = v => Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const PLAN_META = { doing: ['กำลังแต่ง', 'var(--amber)'], late: ['แผนแต่งค้าง', 'var(--red)'], wait: ['วางแผนแต่งแล้ว', 'var(--accent)'] };
+  const rowHtml = (x, color, bg) => {
+    const key = sqSetKey(x.head);
+    const cm = sqColorMeta(x.head.color);
+    const stm = SQ_SET_STATUS_META[dashSqEffectiveStatus(key)] || SQ_SET_STATUS_META.ready;
+    const ps = sqSetPlanState(key);
+    const [planLabel, planColor] = ps ? PLAN_META[ps] : ['ยังไม่วางแผนแต่ง', color];
+    const pieces = x.st.map(r => {
+      const c = sqNum(r.odCur), exp = sqOdExpired(r);
+      return `<span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">${sqPieceChipHtml(r.piece)}
+        <b style="color:${exp ? 'var(--red)' : 'var(--text-1)'};">${c == null ? 'ยังไม่วัด' : escapeHtmlAttr(fmt(c))}</b></span>`;
+    }).join(' ');
+    const minTxt = [...new Set(x.st.map(r => sqNum(r.odMin)).filter(v => v != null))].map(fmt).join('/') || '—';
+    const left = x.margin == null ? '' : x.margin < 0 ? 'เกินมา ' + fmt(-x.margin) + ' mm' : x.margin === 0 ? 'ถึงพอดี' : 'เหลือ ' + fmt(x.margin) + ' mm';
+    return `<div onclick="${jsCallAttr('goToSqSet', key)}"
+      style="display:flex;align-items:center;gap:9px;padding:8px 11px;border-radius:8px;cursor:pointer;
+             border:1px solid ${color};background:${bg};margin-bottom:6px;transition:filter .12s;"
+      onmouseover="this.style.filter='brightness(0.97)'" onmouseout="this.style.filter='none'"
+      title="${escapeHtmlAttr(sqSetFullLabel(x.head) + ' — กดเพื่อเปิดชุดนี้ในทะเบียน Roll SQ')}">
+      <span style="flex:1;min-width:0;">
+        <span style="display:block;font-size:13px;font-weight:700;color:var(--text-1);">${escapeHtmlAttr(String(x.head.sizeSq || '').trim() + ' ' + (x.head.kind || '') + ' ' + sqSetOrdinalLabel(x.head))}</span>
+        <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3);margin-top:3px;">
+          ${rollColorPillHtml(cm.dot, cm.label, { size: 10.5, pad: '2px 9px' })} · ${pieces}
+          <span>/ หมดอายุ ${escapeHtmlAttr(minTxt)}${left ? ' · <b style="color:' + color + ';">' + escapeHtmlAttr(left) + '</b>' : ''}</span>
+          ${x.hit ? `<span>· ถึงอายุ ${x.hit}/${x.st.length} ลูก</span>` : ''}
+        </span>
+      </span>
+      <span style="flex:0 0 auto;font-size:11px;font-weight:800;white-space:nowrap;padding:2px 8px;border-radius:99px;
+        background:${stm.bg};color:${stm.color};box-shadow:inset 0 0 0 1px ${stm.color};"
+        title="${escapeHtmlAttr('สถานะตอนนี้: ' + stm.label)}">${escapeHtmlAttr(stm.short)}</span>
+      <span style="flex:0 0 auto;font-size:11px;font-weight:800;white-space:nowrap;padding:2px 8px;border-radius:99px;
+        color:${planColor};background:var(--bg-card);box-shadow:inset 0 0 0 1px ${planColor};">${escapeHtmlAttr(planLabel)}</span>
+    </div>`;
+  };
+  const group = (label, list, color, bg) => list.length ? `
+    <div style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;letter-spacing:.01em;
+                color:${color};background:${bg};border-left:4px solid ${color};border-radius:0 6px 6px 0;
+                padding:7px 11px;margin:10px 0 7px;">
+      <span style="width:9px;height:9px;border-radius:50%;background:${color};flex-shrink:0;"></span>${label}
+      <span style="margin-left:auto;font-size:12px;font-weight:800;color:${color};opacity:.85;">${list.length} ชุด</span>
+    </div>
+    ${list.map(x => rowHtml(x, color, bg)).join('')}` : '';
+  const nUnm = (unmeasured || []).length;
+  return `<div class="card" style="margin-bottom:18px;">
+      <div class="card-header">
+        <span class="card-title" style="font-size:17px;color:var(--red);display:inline-flex;align-items:center;gap:8px;">
+          <span style="width:11px;height:11px;border-radius:50%;background:var(--red);flex-shrink:0;"></span>OD ใกล้หมด / ถึงอายุแล้ว</span>
+        <span style="margin-left:auto;font-size:12px;color:var(--text-3);">
+          <b style="color:${over.length ? 'var(--red)' : near.length ? 'var(--amber)' : 'var(--text-3)'};">${total}</b> ชุด</span>
+      </div>
+      <div style="padding:12px 14px;">${total
+        ? group('ถึงอายุแล้ว', over, 'var(--red)', 'var(--red-dim)')
+          + group('ใกล้หมด (เหลือไม่เกิน ' + SQ_OD_NEAR_MM + ' mm)', near, 'var(--amber)', 'var(--amber-dim)')
+          + (nUnm ? `<div style="font-size:11.5px;color:var(--text-3);margin-top:6px;">ยังไม่ได้วัด OD อีก ${nUnm.toLocaleString()} ลูก — ยังคิดอายุไม่ได้</div>` : '')
+        : `<div style="padding:4px;color:var(--text-3);font-size:13px;">ยังไม่มีชุด Roll SQ ที่ OD ถึงอายุหรือใกล้หมด (เหลือไม่เกิน ${SQ_OD_NEAR_MM} mm)${
+            nUnm ? ` · ยังไม่ได้วัด OD อีก ${nUnm.toLocaleString()} ลูก` : ''}</div>`}
+      </div>
+    </div>`;
+}
 function dashSqReadyCardHtml(sets) {
   return dashSqStatusCardHtml(sets, {
     title: 'ชุด Roll SQ พร้อมใช้งาน', color: 'var(--green)',
@@ -8863,37 +8938,7 @@ function renderDashboardSqPanel() {
     ${dashSqInUseCardHtml(sets)}
     ${dashSqReadyCardHtml(sets)}
 
-    <div class="card" style="margin-bottom:18px;">
-      <div class="card-header">
-        <span class="card-title" style="font-size:16px;color:var(--red);">Roll SQ ที่ถึง OD หมดอายุ</span>
-        <span style="margin-left:auto;font-size:12px;color:var(--text-3);">
-          <b style="color:var(--red);">${expired.length.toLocaleString()}</b> ชิ้น</span>
-      </div>
-      <div style="padding:12px 14px;">${expired.length ? `
-        <div style="display:flex;flex-direction:column;gap:7px;max-height:420px;overflow-y:auto;">
-          ${expiredSets.map(s => {
-            const head = s[0] || {};
-            const hit = s.filter(sqOdExpired);
-            return `<div style="padding:9px 12px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--red-dim);">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="width:11px;height:11px;border-radius:50%;flex-shrink:0;background:${sqColorMeta(head.color).dot};"></span>
-                <b style="font-size:13.5px;">${escapeHtmlAttr(sqSetFullLabel(head))}</b>
-                <span style="margin-left:auto;font-size:11.5px;font-weight:800;color:var(--red);">ถึงอายุ ${hit.length}/${s.length} ชิ้น</span>
-              </div>
-              <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;">
-                ${s.map(r => `<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;
-                    color:${sqOdExpired(r) ? 'var(--red)' : 'var(--text-2)'};">
-                  ${sqPieceChipHtml(r.piece)} ${sqOdCurHtml(r)}
-                  <span class="muted" style="font-size:11px;">/ หมดอายุ ${escapeHtmlAttr(String(r.odMin || '—'))}</span>
-                </span>`).join('')}
-              </div>
-            </div>`;
-          }).join('')}
-        </div>`
-        : `<div style="text-align:center;color:var(--text-3);font-size:13px;padding:16px;">
-             ยังไม่มีชิ้นไหนถึง OD หมดอายุ${unmeasured.length ? ` (แต่ยังไม่ได้วัด OD อยู่ ${unmeasured.length.toLocaleString()} ชิ้น)` : ''}</div>`}
-      </div>
-    </div>
+    ${dashSqOdLifeCardHtml(sets, unmeasured)}
 
     <!-- รอแต่ง อยู่ต่อจากการ์ดถึง OD หมดอายุ — ชุดที่ถึงอายุคือชุดที่ต้องส่งแต่ง สองการ์ดนี้ดูคู่กัน -->
     ${dashSqWaitDressCardHtml(sets)}
