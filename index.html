@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.14';
+const APP_BUILD = '2026-12-03.15';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -6728,7 +6728,25 @@ function prodSqNormColor(c) {
   const k = String(c == null ? '' : c).toLowerCase().replace(/[^a-z]/g, '');
   return k || null;
 }
+// ─── แก้รหัสใบเลื่อยที่ฝ่ายผลิตบันทึกผิด — ทีละรอบ (ผู้ใช้ขอ 3 ธ.ค. 69) ───────────────────────────
+// ระบบผลิตแก้ข้อมูลย้อนหลังให้ไม่ได้ จึงแก้ฝั่งแอปเฉพาะรอบที่ระบุ (รหัสเดิม + เวลาถอดตรงกันถึงมิลลิวินาที)
+//   เคส 3 ธ.ค. 69: ถอดใบ "162" เวลา 14:54:50 — ใบจริงคือ 164 · ระบบวางแผนลับ 162 อัตโนมัติไปแล้ว (PT-125631)
+//   taskId = งานลับคมอัตโนมัติที่ต้องย้ายไปใบที่ถูก (ดู sawCodeFixRepair)
+const PROD_SAW_CODE_FIX = [
+  { from: '162', to: '164', endedAt: '2026-12-03T07:54:50.203+00:00', taskId: 'PT-125631' },
+];
+function prodSawCodeFixOf(code, endedAt) {
+  const t = Date.parse(endedAt || '');
+  if (!isFinite(t)) return null;
+  const k = String(code == null ? '' : code).trim().replace(/^0+(?=\d)/, '');
+  return PROD_SAW_CODE_FIX.find(x => x.from === k && Date.parse(x.endedAt) === t) || null;
+}
 function prodSqNormRows(json) {
+  (json && json.rows || []).forEach(r => {
+    if (!r) return;
+    const fx = prodSawCodeFixOf(r.code, r.ended_at);
+    if (fx) { r.code_recorded = r.code; r.code = fx.to; }
+  });
   (json && json.rows || []).forEach(r => { if (r && r.color != null) r.color = prodSqNormColor(r.color); });
   if (json && Array.isArray(json.rows)) json.rows = prodMergeReinstallRounds(json.rows);
   return json;
@@ -7137,6 +7155,7 @@ function loadProdSawUsage(force) {
       const orphan = Object.keys(byCode).filter(k => !known.has(k));
       prodSawLive = { status: 'ok', at: Date.now(), byCode, open, orphan, error: null };
       prodChangeNotify('saw', json.rows || [], r => 'ใบเลื่อย รหัส ' + String(r.code == null ? '—' : r.code).trim());
+      try { sawCodeFixRepair(); } catch (e2) { console.error('sawCodeFixRepair', e2); }
       try { sawAutoPlanRemoved(); } catch (e2) { console.error('sawAutoPlanRemoved', e2); }
     } catch (e) {
       prodSawLive = { ...prodSawLive, status: 'error', at: Date.now(), error: String((e && e.message) || e) };
@@ -7588,12 +7607,58 @@ function sawAutoPlanKick() {
   if (prodSawLive && prodSawLive.status === 'ok') sawAutoPlanRemoved();
   else loadProdSawUsage(false);
 }
+function sawCodeFixWork() {
+  const reg = (toolingData || {}).saw || [];
+  const idxOf = c => reg.findIndex(r => sawCodeKey(r.id) === c);
+  return PROD_SAW_CODE_FIX.map(fx => {
+    const fromIdx = idxOf(fx.from), toIdx = idxOf(fx.to);
+    if (fromIdx < 0 || toIdx < 0) return null;
+    const t = (planTasks || []).find(x => x && x.id === fx.taskId && x.workType === 'saw');
+    const moveTask = !!(t && (t.rollIds || []).includes(fromIdx));
+    const mark = reg[toIdx].autoPlanFor !== fx.endedAt;
+    return (moveTask || mark) ? { fx, fromIdx, toIdx, t: moveTask ? t : null, mark } : null;
+  }).filter(Boolean);
+}
+let sawCodeFixTimer = null;
+function sawCodeFixRepair() {
+  if (typeof cloudSyncReady === 'undefined' || !cloudSyncReady || EMBED_VIEW || sawCodeFixTimer) return;
+  if (!sawCodeFixWork().length) return;
+  if (cloudWriteInFlight || cloudWritePending || cloudReapply) {
+    sawCodeFixTimer = setTimeout(() => { sawCodeFixTimer = null; sawCodeFixRepair(); }, 3000);
+    return;
+  }
+  withCloudRetry(() => {
+    const work = sawCodeFixWork();   // คิดใหม่บนข้อมูลล่าสุด (อาจมีเครื่องอื่นแก้ไปแล้ว)
+    if (!work.length) return 'noop';
+    const reg = toolingData.saw;
+    work.forEach(w => {
+      if (w.t) {
+        const t = w.t, d = taskDisplayDate(t);
+        t.rollIds = t.rollIds.map(i => i === w.fromIdx ? w.toIdx : i);
+        if (String(t.rollName || '') === String(reg[w.fromIdx].id)) t.rollName = String(reg[w.toIdx].id);
+        // สถานะรายชิ้น/นาทีรายชิ้นผูกกับลำดับใบ — ย้ายตามไปด้วย (ถ้ากดเริ่มไปแล้ว)
+        const ps = (dailyPieceStatus[d] || {})[t.id];
+        if (ps && ps[w.fromIdx] && !ps[w.toIdx]) { ps[w.toIdx] = ps[w.fromIdx]; delete ps[w.fromIdx]; }
+        const ov = t.rollMinutesOverride;
+        if (ov && !Array.isArray(ov) && ov[w.fromIdx] != null && ov[w.toIdx] == null) { ov[w.toIdx] = ov[w.fromIdx]; delete ov[w.fromIdx]; }
+        t.codeFixedFrom = String(reg[w.fromIdx].id);
+      }
+      reg[w.toIdx].autoPlanFor = w.fx.endedAt;   // รอบถอดนี้ของใบที่ถูก มีงานลับแล้ว — ไม่ต้องวางซ้ำ
+    });
+    sawGrindPlanMemo = null;
+    persistState();
+    if (currentPage === 'plan') renderCurrentPlanView();
+    rerenderProdSawViews();
+  });
+}
 function sawAutoPlanCandidates() {
   if (!prodSawLive || prodSawLive.status !== 'ok') return [];
   sawGrindPlanMemo = null;
   return prodSawWaitingList().filter(x => !x.manual && !x.plannedAt && x.u.removedAt
     && Date.parse(x.u.removedAt) >= Date.parse(SAW_AUTO_PLAN_FROM)
     && x.r.autoPlanFor !== x.u.removedAt
+    && !PROD_SAW_CODE_FIX.some(fx => (sawCodeKey(x.r.id) === fx.to && Date.parse(x.u.removedAt) === Date.parse(fx.endedAt))
+      || (sawCodeKey(x.r.id) === fx.from && Date.parse(x.u.removedAt) < Date.parse(fx.endedAt)))
     && (parseFloat(x.r.grindTime) || 0) > 0);
 }
 let sawAutoPlanTimer = null;
