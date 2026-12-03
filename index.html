@@ -2564,7 +2564,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.3';
+const APP_BUILD = '2026-12-03.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4545,6 +4545,73 @@ function confirmStatusDone(target) {
   renderDashboardInUseRoll();
   renderDashboardWorkingRoll();
   alert('ตั้งเป็น' + to.label + 'แล้ว ' + picked.length + ' ชุด');
+}
+
+// ─── ขัดเสร็จแล้ว → ตั้งเป็นพร้อมใช้งานอัตโนมัติ (ผู้ใช้ขอ 3 ธ.ค. 69) ─────────────────────────
+// ชุดสีที่สถานะ "รอขัด" และงานขัดตามแผนของรอบนี้ (เกณฑ์เดียวกับป้าย "✓ ขัดเสร็จ" — plannedFinishForRollColor)
+// จบครบทุกชิ้นแล้ว → ตั้งเป็นพร้อมใช้งานให้เอง ไม่ต้องกด "เลือกชุดที่เสร็จแล้ว"
+// ทำบนเครื่องไหนก็ได้ที่เปิดแอป (กติกาเดียวกับยกงานค้าง/วางแผนใบเลื่อยอัตโนมัติ) · หน่วงสุ่ม 0–5 วินาทีกันหลายเครื่องเขียนชน
+// กันเปลี่ยนผิดรอบ:
+//   · นับเฉพาะงานที่จบวันนี้หรือวันทำงานก่อนหน้า และไม่ก่อนวันที่เปิดใช้ความสามารถนี้
+//   · จดไว้ที่งาน (autoReadyDone) ว่าใช้ตั้งพร้อมใช้ไปแล้ว — ถ้าผู้ใช้ตั้งกลับเป็นรอขัดเอง จะไม่ถูกเปลี่ยนซ้ำจากงานเดิม
+// รอแต่งไม่ทำอัตโนมัติ — แต่งเสร็จไปได้ 2 ทาง (รอขัด / พร้อมใช้งาน) ต้องให้คนเลือก
+const ROLL_POLISH_AUTO_READY_FROM = '2026-12-03';
+function rollPolishRoundTasks(setName, colorKey) {
+  const want = colorKey || NO_COLOR_KEY;
+  const sinceRun = lastRunDateForRollColor(setName, colorKey);
+  return (planTasks || []).filter(t => t && t.workType === 'polish' && t.rollSet === setName
+    && (t.rollColor || NO_COLOR_KEY) === want && !(sinceRun && (t.endDate || t.date) < sinceRun));
+}
+function rollPolishAutoReadyCandidates() {
+  const today = dailyTodayIso();
+  // วันทำงานก่อนหน้า (ข้ามวันหยุดตามแผน) — ขัดเสร็จเย็นวันเสาร์ เปิดแอปวันจันทร์ก็ยังนับ
+  let prevDay = addDaysIso(today, -1), guard = 0;
+  while (isPlanDayOff(prevDay) && ++guard < 30) prevDay = addDaysIso(prevDay, -1);
+  const from = prevDay > ROLL_POLISH_AUTO_READY_FROM ? prevDay : ROLL_POLISH_AUTO_READY_FROM;
+  return getRollColorEntriesByStatus('waitpolish')
+    .map(e => ({ e, tasks: rollPolishRoundTasks(e.set, e.colorKey) }))
+    .filter(x => x.tasks.length && x.tasks.every(t => planTaskProgressState(t) === 'done')
+      && x.tasks.some(t => !t.autoReadyDone && taskDisplayDate(t) >= from));
+}
+let rollPolishAutoTimer = null;
+function rollPolishAutoReadyKick(delayMs) {
+  if (typeof cloudSyncReady === 'undefined' || !cloudSyncReady || EMBED_VIEW) return;
+  if (rollPolishAutoTimer || !rollPolishAutoReadyCandidates().length) return;
+  const wait = delayMs != null ? delayMs : Math.floor(Math.random() * 5000);
+  rollPolishAutoTimer = setTimeout(() => { rollPolishAutoTimer = null; rollPolishAutoReadyNow(); }, wait);
+}
+function rollPolishAutoReadyNow() {
+  if (!cloudSyncReady || !rollPolishAutoReadyCandidates().length) return;
+  // เครื่องนี้มีของที่ผู้ใช้กดค้างรอเขียน/กำลังแก้ชนอยู่ — ไม่แย่งช่องทำซ้ำของผู้ใช้ รอแล้วค่อยลองใหม่
+  if (cloudWriteInFlight || cloudWritePending || cloudReapply) { rollPolishAutoReadyKick(3000); return; }
+  withCloudRetry(() => {
+    // คิดใหม่บนข้อมูลล่าสุดทุกครั้ง (รอบทำซ้ำหลังชนกับเครื่องอื่น อาจมีคนตั้งไปแล้ว)
+    const list = rollPolishAutoReadyCandidates();
+    if (!list.length) return 'noop';
+    list.forEach(x => {
+      delete rollColorStatus[x.e.set + '|' + x.e.colorKey];   // ไม่มีคีย์ = พร้อมใช้งาน (ดู rollColorStatusFor)
+      x.tasks.forEach(t => { t.autoReadyDone = true; });
+    });
+    persistState();
+    try { renderRollSetList(); renderRollColorList(); } catch (e) { /* หน้าทะเบียนยังไม่ถูกสร้าง */ }
+    updateRollKpi();
+    renderDashboardInUseRoll();
+    renderDashboardWorkingRoll();
+    showRollPolishAutoReadyNotice(list.map(x => x.e));
+  });
+}
+function showRollPolishAutoReadyNotice(entries) {
+  const old = document.getElementById('polish-ready-notice');
+  if (old) old.remove();
+  const el = document.createElement('div');
+  el.id = 'polish-ready-notice';
+  el.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:3000;max-width:min(360px,calc(100vw - 32px));background:var(--bg-surface);'
+    + 'border:2px solid var(--green);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px 14px;font-size:13px;color:var(--text-1);';
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;font-weight:800;color:var(--green);margin-bottom:4px;">
+      ขัดเสร็จแล้ว → พร้อมใช้งาน<button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="this.closest('#polish-ready-notice').remove()">✕</button></div>
+    <div style="line-height:1.6;">${entries.map(e => escapeHtmlAttr(e.set + ' · ' + e.colorLabel)).join('<br>')}</div>`;
+  document.body.appendChild(el);
+  setTimeout(() => { if (el.isConnected) el.remove(); }, 20000);
 }
 
 // ─── DASHBOARD: เลือกชุด Roll ที่กำลังใช้งาน ได้จากหน้านี้เลย ───────────────────
@@ -24325,6 +24392,8 @@ setInterval(() => {
 }, 60000);
 
 function renderDailyTasks() {
+  // ขัดเสร็จครบ → ตั้งชุดเป็นพร้อมใช้งานอัตโนมัติ (ตรวจเบาๆ ตั้งเวลาไว้ ไม่เขียนระหว่างวาด)
+  try { rollPolishAutoReadyKick(); } catch (e) { /* ตรวจไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
   const tbody = document.getElementById('tbody-daily');
   if (!tbody) return;
 
@@ -26857,6 +26926,7 @@ async function initCloudSync() {
       sawFillDefaultGrindTimes();
       sawAutoPlanKick();
       sqAutoPlanKick();
+      rollPolishAutoReadyKick();
       recordUserDevice();
     }
     supabaseClient
