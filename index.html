@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.11';
+const APP_BUILD = '2026-12-03.12';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4386,9 +4386,18 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
   //   Size = ชื่อชุดตัดหมวดออก เช่น GI 2"x2" (50x50) · เรียง GI ก่อน GS แล้วตามขนาด · จอแคบเรียงบน-ล่างใต้หัว Size
   if (status === 'ready') {
     const colKeyOf = e => { const c = parseSizeRollName(e.set).category; return buckets[c] ? c : 'อื่นๆ'; };
-    const sizeOf = e => stripSizeRollCategory(e.set) || e.set;
-    const sizes = [...new Set(entries.map(sizeOf))]
-      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    // ลำดับ Size ตามทะเบียน Roll (ผู้ใช้ขอ 3 ธ.ค. 69) — กลุ่มขนาดเดียวกับหน้าทะเบียน (rollSetSizeGroupKey)
+    //   เรียงตามที่ Size นั้นปรากฏครั้งแรกในรายการ Size Roll · "อื่นๆ" และชื่อที่ไม่อยู่ในทะเบียนไว้ท้าย
+    const sizeOf = e => rollSetSizeGroupKey(e.set);
+    const regOrder = new Map(), sizeLabel = new Map();
+    getRollSets().forEach(st => {
+      const k = rollSetSizeGroupKey(st);
+      if (!regOrder.has(k)) regOrder.set(k, regOrder.size);
+      const lb = rollSetSizeGroupLabel(st);
+      if (!sizeLabel.has(k) || (!sizeLabel.get(k).includes('"') && lb.includes('"'))) sizeLabel.set(k, lb);
+    });
+    const rankOf = k => k === 'อื่นๆ' ? Infinity : (regOrder.has(k) ? regOrder.get(k) : 1e9);
+    const sizes = [...new Set(entries.map(sizeOf))].sort((a, b) => rankOf(a) - rankOf(b) || String(a).localeCompare(String(b), 'en', { numeric: true }));
     const cmp = dashRollStatusSortCmp(plannedWorkType);
     const gridCols = `grid-template-columns:repeat(${columns.length},1fr);`;
     el.innerHTML = `<div class="dash-rollinuse-grid dash-ready-colhead" style="display:grid;${gridCols}gap:16px;">
@@ -4396,11 +4405,14 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
       </div>` + sizes.map(sz => {
         const inSize = entries.filter(e => sizeOf(e) === sz);
         return `<div style="display:flex;align-items:center;gap:8px;margin:10px 0 6px;padding:0 2px 4px;border-bottom:2px solid var(--border);">
-            <span style="font-size:14px;font-weight:800;color:var(--text-1);">${escapeHtmlAttr(sz)}</span>
+            <span style="font-size:14px;font-weight:800;color:var(--text-1);">${escapeHtmlAttr(sizeLabel.get(sz) || sz)}</span>
             <span style="font-size:12px;color:var(--text-3);font-weight:700;">${inSize.length} ชุด</span>
           </div>
           <div class="dash-rollinuse-grid" style="display:grid;${gridCols}gap:0 16px;">
-          ${columns.map(([label]) => `<div>${inSize.filter(e => colKeyOf(e) === label).sort(cmp)
+          ${columns.map(([label]) => `<div>${inSize.filter(e => colKeyOf(e) === label).sort((a, b) => {
+              const pa = getSetPalette(a.set).findIndex(c => c.key === a.colorKey), pb = getSetPalette(b.set).findIndex(c => c.key === b.colorKey);
+              return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb) || cmp(a, b);
+            })
             // หัวกลุ่มบอก Size แล้ว — ชิปเหลือแค่ชื่อหมวด (Forming/Sizing/TH) ไม่ให้ชื่อยาวตัดบรรทัด
             .map(e => dashRollInUseChipHtml(e, badgeColor, rowBg, plannedWorkType,
               { name: parseSizeRollName(e.set).category || e.set })).join('')}</div>`).join('')}
