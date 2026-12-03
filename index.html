@@ -2566,7 +2566,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.9';
+const APP_BUILD = '2026-12-03.10';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5531,6 +5531,12 @@ function taskRemainderScheduledAhead(origin, isDone) {
   return parts.length > 0 && parts.every(p => taskDisplayDate(p) >= today);
 }
 
+// ชื่อผู้ทำบนการ์ดงาน Dashboard (แบบเดียวกับการ์ดใบเลื่อย — ผู้ใช้ขอ 3 ธ.ค. 69)
+function dashTaskWorkerName(t) {
+  const n = t && t.workerId ? workerName(t.workerId) : '';
+  return n && n !== '—' ? n : '';
+}
+function dashWhoAdd(set, name) { const n = String(name || '').trim(); if (n && n !== '—') set.add(n); }
 function getWorkingRollEntries(workType) {
   // การ์ดนี้วาดนอกรอบของหน้าวางแผน — ล้างแคชนาทีต่อชิ้นเองก่อน ไม่งั้นสัดส่วนค้างของเก่า
   if (typeof clearPlanGroupPieceMinutesCache === 'function') clearPlanGroupPieceMinutesCache();
@@ -5580,7 +5586,7 @@ function getWorkingRollEntries(workType) {
         colorLabel: colorMeta ? colorMeta.label : 'ไม่ระบุสี',
         dot: colorMeta ? colorMeta.dot : '#9CA3AF',
         doing: 0, done: 0, total: 0, remainAmt: 0, dates: new Set(), tasks: [], ids: new Set(), doneIds: new Set(),
-        active: false,
+        active: false, whoSet: new Set(),
       });
     }
     const e = byKey.get(key);
@@ -5590,7 +5596,11 @@ function getWorkingRollEntries(workType) {
     rollIds.forEach(idx => {
       e.ids.add(idx);
       if ((pieces[idx] || {}).status === 'done') e.doneIds.add(idx);
+      // คนที่ลงมือทำจริง (กดเริ่ม/กดจบชิ้นในรอบนี้) — แผนแต่ง/ขัด Roll ส่วนใหญ่ไม่ได้ระบุช่างไว้
+      const p = pieces[idx] || {};
+      if (p.status) dashWhoAdd(e.whoSet, p.status === 'done' ? (p.doneBy || p.startBy) : p.startBy);
     });
+    dashWhoAdd(e.whoSet, dashTaskWorkerName(t));
     e.total = e.ids.size; e.done = e.doneIds.size;
     e.dates.add(d);
     // เก็บงานตามแผนที่ยุบมารวมกันไว้ด้วย เพื่อให้กดจาก Dashboard แล้วเด้งไปหางานนั้นได้
@@ -5622,7 +5632,7 @@ function getWorkingRollEntries(workType) {
   return [...byKey.values()].map(e => {
     // กดแล้วไปที่งานของวันแรกสุดในกลุ่ม (งานที่ต้องจัดการก่อน)
     const first = e.tasks.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] || null;
-    return { ...e, firstDate: [...e.dates].sort()[0], dayCount: e.dates.size,
+    return { ...e, who: [...e.whoSet], firstDate: [...e.dates].sort()[0], dayCount: e.dates.size,
              taskId: first && first.id, taskDate: first && first.date, workType: first && first.workType };
   })
     .concat(inserts)
@@ -5664,14 +5674,15 @@ function dashDoneTodayEntries(workType) {
       const colorMeta = colorKey === NO_COLOR_KEY ? null : getSetPalette(t.rollSet).find(c => c.key === colorKey);
       byKey.set(key, { set: t.rollSet, colorKey, cat: 'done',
         colorLabel: colorMeta ? colorMeta.label : 'ไม่ระบุสี', dot: colorMeta ? colorMeta.dot : '#9CA3AF',
-        ids: new Set(), lastEnd: '', taskId: t.id, taskDate: d, workType: t.workType, firstDate: today, dayCount: 1 });
+        ids: new Set(), lastEnd: '', taskId: t.id, taskDate: d, workType: t.workType, firstDate: today, dayCount: 1, whoSet: new Set() });
     }
     const e = byKey.get(key);
     e.ids.add(t.id + ':' + idx);
+    dashWhoAdd(e.whoSet, entry.doneBy || entry.startBy || dashTaskWorkerName(t));
     const end = String(entry.endTime || '');
     if (end >= e.lastEnd) { e.lastEnd = end; e.taskId = t.id; e.taskDate = d; }
   });
-  const list = [...byKey.values()].map(e => ({ ...e, done: e.ids.size, total: e.ids.size, doing: 0, remainAmt: 0,
+  const list = [...byKey.values()].map(e => ({ ...e, who: [...e.whoSet], done: e.ids.size, total: e.ids.size, doing: 0, remainAmt: 0,
     detailNote: 'เสร็จวันนี้ ' + e.ids.size + ' ชิ้น' + (e.lastEnd ? ' · จบล่าสุด ' + e.lastEnd : ''),
     badge: '✓ เสร็จ ' + e.ids.size + ' ชิ้น' }));
   (dailyChecklistTasks || []).forEach(t => {
@@ -5707,7 +5718,8 @@ function dashRollWorkingChipHtml(e, accentVar, bgVar) {
     done:  { border: '1px solid var(--green)',    bg: 'var(--green-dim)', badge: e.badge || '✓ เสร็จ',                                          badgeColor: 'var(--green)' },
   }[e.cat];
   // งานแทรกไม่ได้นับเป็นชิ้น Roll — ใช้คำอธิบายของตัวเอง (ดู detailNote ใน getWorkingRollEntries)
-  const detail = e.detailNote || (e.cat === 'wait' ? `ตามแผน ${e.total} ${unit}` : `เสร็จ ${e.done}/${e.total} ${unit}`);
+  const detail = (e.detailNote || (e.cat === 'wait' ? `ตามแผน ${e.total} ${unit}` : `เสร็จ ${e.done}/${e.total} ${unit}`))
+    + (e.who && e.who.length ? ' · ' + escapeHtmlAttr(e.who.join(', ')) : '');
   // กดแล้วเด้งไปหน้างานประจำวันของวันนั้นเลย จะกดเริ่ม/จบงานต่อได้ทันที
   const jump = e.jumpAttr ? e.jumpAttr : e.insert
     ? jsCallAttr('goToDailyInsert', e.taskId, e.taskDate || '')
