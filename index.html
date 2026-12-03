@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.16';
+const APP_BUILD = '2026-12-03.17';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7346,8 +7346,26 @@ function sawWorkingCardHtml() {
       active: e.entry.status === 'in_progress', activeLabel: 'กำลังลับ',
       firstDate: e.date, dayCount: 1, taskId: e.task.id, taskDate: e.date, workType: 'saw',
       badge: e.cat === 'doing' ? (paused ? '⏸ พักงาน' : 'กำลังลับ') : (e.cat === 'late' ? 'ค้าง' : 'รอทำ'),
-      detailNote: [e.cat === 'doing' && e.entry.startTime ? 'เริ่ม ' + e.entry.startTime : (e.task.startTime ? 'แผน ' + e.task.startTime : ''),
-        e.minutes ? e.minutes + ' นาที' : '', e.task.workerId ? workerName(e.task.workerId) : ''].filter(Boolean).map(escapeHtmlAttr).join(' · '),
+      // กำลังลับ: เวลาที่ทำไปแล้วจริง (ผู้ใช้ขอ 3 ธ.ค. 69) — ตัวนับเดียวกับหน้างานประจำวัน เดินเองทุก 15 วินาที
+      //   หักพักงาน/พักเที่ยง/นอกเวลางาน · พักงานอยู่ = นับถึงตอนกดพัก · เวลาตามแผนต่อท้ายเป็น "แผน N นาที"
+      detailNote: (() => {
+        const started = e.cat === 'doing' && e.entry.startTime;
+        const parts = [escapeHtmlAttr(started ? 'เริ่ม ' + e.entry.startTime : (e.task.startTime ? 'แผน ' + e.task.startTime : ''))];
+        if (started) {
+          const at = pieceStartMs(e.task, e.entry);
+          if (!paused && at != null) parts.push(`<span class="daily-run-min" data-at="${at}" data-tid="${escapeHtmlAttr(e.task.id)}"
+            data-start="${escapeHtmlAttr(e.entry.startTime)}" data-std="${e.minutes || ''}" data-paused="${Math.max(0, parseFloat(e.entry.pausedMin) || 0)}"
+            style="font-weight:800;"></span>`);
+          else if (at != null) {
+            const w = planWorkMinutesBetween(e.task, at, Date.now()).worked - (parseFloat(e.entry.pausedMin) || 0)
+              - (e.entry.pausedAt ? pauseWorkMinutes(e.task, e.entry.pausedAt, nowHHMM(), Date.now()) || 0 : 0);
+            if (w >= 0 && w <= DAILY_RUN_MIN_MAX) parts.push('<b>ทำแล้ว ' + Math.round(w).toLocaleString() + ' นาที</b>');
+          }
+        }
+        if (e.minutes) parts.push(escapeHtmlAttr((started ? 'แผน ' : '') + e.minutes + ' นาที'));
+        if (e.task.workerId) parts.push(escapeHtmlAttr(workerName(e.task.workerId)));
+        return parts.filter(Boolean).join(' · ');
+      })(),
     };
   });
   // ใบที่ลับเสร็จวันนี้ — แยกรายใบเหมือนใบที่กำลังลับ อยู่ใต้เครื่องลับของใบนั้น
@@ -7368,6 +7386,7 @@ function sawWorkingCardHtml() {
       })() };
   }).sort((a, b) => b.lastEnd.localeCompare(a.lastEnd));
   sawEntries.push(...doneEntries);
+  if (sawEntries.some(e => e.cat === 'doing')) setTimeout(ensureDailyRunMinTimer, 0);
   const insertEntries = getWorkingRollEntries('saw').filter(e => e.insert)
     .concat(dashDoneTodayEntries('saw').filter(e => e.insert));
   const entries = sawEntries.concat(insertEntries);
