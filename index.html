@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.12';
+const APP_BUILD = '2026-12-03.13';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4400,11 +4400,13 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
     const sizes = [...new Set(entries.map(sizeOf))].sort((a, b) => rankOf(a) - rankOf(b) || String(a).localeCompare(String(b), 'en', { numeric: true }));
     const cmp = dashRollStatusSortCmp(plannedWorkType);
     const gridCols = `grid-template-columns:repeat(${columns.length},1fr);`;
-    el.innerHTML = `<div class="dash-rollinuse-grid dash-ready-colhead" style="display:grid;${gridCols}gap:16px;">
+    el.innerHTML = `<div class="dash-rollinuse-grid dash-ready-colhead" style="display:grid;${gridCols}gap:16px;padding:0 11px;">
         ${columns.map(([label, list]) => `<div>${rollSetSectionHeaderHtml(label, list.length, ROLL_SET_SECTION_COLORS[label])}</div>`).join('')}
       </div>` + sizes.map(sz => {
         const inSize = entries.filter(e => sizeOf(e) === sz);
-        return `<div style="display:flex;align-items:center;gap:8px;margin:10px 0 6px;padding:0 2px 4px;border-bottom:2px solid var(--border);">
+        // กรอบรอบแต่ละ Size (ผู้ใช้ขอ 3 ธ.ค. 69)
+        return `<div style="border:1px solid var(--border);border-radius:10px;background:var(--bg-surface);padding:8px 10px 2px;margin-top:10px;">
+          <div style="display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:0 2px 5px;border-bottom:1px solid var(--border-light);">
             <span style="font-size:14px;font-weight:800;color:var(--text-1);">${escapeHtmlAttr(sizeLabel.get(sz) || sz)}</span>
             <span style="font-size:12px;color:var(--text-3);font-weight:700;">${inSize.length} ชุด</span>
           </div>
@@ -4416,6 +4418,7 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
             // หัวกลุ่มบอก Size แล้ว — ชิปเหลือแค่ชื่อหมวด (Forming/Sizing/TH) ไม่ให้ชื่อยาวตัดบรรทัด
             .map(e => dashRollInUseChipHtml(e, badgeColor, rowBg, plannedWorkType,
               { name: parseSizeRollName(e.set).category || e.set })).join('')}</div>`).join('')}
+          </div>
           </div>`;
       }).join('');
     return;
