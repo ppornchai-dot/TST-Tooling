@@ -2566,7 +2566,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.6';
+const APP_BUILD = '2026-12-03.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -12126,7 +12126,8 @@ function renderPlanMonth() {
         <div class="plan-mcell-head" style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
           <strong style="font-size:12px;flex-shrink:0;${isToday ? 'color:var(--accent);' : ''}">${day}</strong>
           ${isToday ? '<span class="today-badge">วันนี้</span>' : ''}
-          <span class="plan-mcell-tools" style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;margin-left:auto;">
+          <!-- วันหยุด (อาทิตย์/วันหยุดบริษัท) ไม่มีปุ่ม OT/ช่าง/+ — วางแผนงานวันหยุดไม่ได้อยู่แล้ว (ผู้ใช้ขอ 3 ธ.ค. 69) -->
+          ${dayOffBg ? '' : `<span class="plan-mcell-tools" style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;margin-left:auto;">
             ${planDayCellSettingsHtml(iso, s.key, s.color, s.bg, true)}
             <!-- ปุ่ม + ใช้หน้าตาเดียวกับปุ่ม ⏱/👤 (ดู chip() ใน planDayCellSettingsHtml)
                  เดิมเป็นตัว + เปล่าๆ ไม่มีกรอบ อยู่ติดกันแล้วดูไม่เป็นปุ่มเหมือนอีกสองอัน -->
@@ -12134,7 +12135,7 @@ function renderPlanMonth() {
               onclick="${jsCallAttr('addPlanTaskOnDate', iso, s.key)}"
               style="font-size:11px;font-weight:700;padding:2px 6px;border-radius:6px;line-height:1.35;white-space:nowrap;
                      color:${s.color};border-color:${s.color};background:${s.bg};flex-shrink:0;">+</button>` : ''}
-          </span>
+          </span>`}
         </div>
         ${nJobs ? `<span class="plan-mcell-sum" style="display:none;font-size:11px;font-weight:800;padding:1px 7px;border-radius:99px;
             color:#fff;background:${s.color};" title="${nJobs} งาน">${nJobs} งาน</span>` : ''}
