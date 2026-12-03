@@ -2566,7 +2566,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.8';
+const APP_BUILD = '2026-12-03.9';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7009,6 +7009,22 @@ function sawThickLabel(r) {
   const k = String((r || {}).kerf == null ? '' : r.kerf).trim().replace(/\s*mm\.?$/i, '');
   return k && k !== '—' ? 'หนา ' + k : '';
 }
+// จัดกลุ่มใบตามความหนา (kerf ในทะเบียน) — เรียงบางไปหนา · ไม่ระบุความหนาไว้ท้ายสุด · ลำดับใบในกลุ่มคงตามที่ส่งมา
+function sawThickGroupsOf(xs) {
+  const m = new Map();
+  (xs || []).forEach(x => {
+    const raw = String((x.r || {}).kerf == null ? '' : x.r.kerf).trim().replace(/\s*mm\.?$/i, '');
+    // เทียบเป็นตัวเลข — "4" กับ "4.0" ในทะเบียนเป็นความหนาเดียวกัน ต้องอยู่กลุ่มเดียวกัน
+    const v = parseFloat(raw);
+    const k = raw && raw !== '—' ? (isFinite(v) && /^\d+(\.\d+)?$/.test(raw) ? String(v) : raw) : '';
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(x);
+  });
+  const num = k => { const v = parseFloat(k); return isFinite(v) ? v : Infinity; };
+  return [...m.entries()]
+    .sort((a, b) => (a[0] === '') - (b[0] === '') || num(a[0]) - num(b[0]) || a[0].localeCompare(b[0], 'th', { numeric: true }))
+    .map(([k, list]) => ({ key: k, label: k ? 'หนา ' + k + ' mm' : 'ไม่ระบุความหนา', xs: list }));
+}
 function sawThickPillHtml(r) {
   const t = sawThickLabel(r);
   return t ? `<span style="flex-shrink:0;font-size:11.5px;font-weight:800;padding:1px 8px;border-radius:99px;
@@ -8488,7 +8504,7 @@ function renderToolingLife() {
     </div>
     <div class="card table-wrap table-wrap-sticky">
       <table>
-        <thead><tr>${th('รหัส')}${th('Ø ปัจจุบัน', true)}${th('Ø หมดอายุ', true)}
+        <thead><tr>${th('รหัส')}${th('ความหนา', false, 'ความหนาใบเลื่อย (mm) ตามทะเบียน')}${th('Ø ปัจจุบัน', true)}${th('Ø หมดอายุ', true)}
           ${th('อายุ (เทียบ OD)', false, 'OD ปัจจุบัน − OD หมดอายุ — ถึงอายุเมื่อ OD ปัจจุบันเท่ากับหรือต่ำกว่า OD หมดอายุ')}
           ${th('เครื่องผลิต')}${th('สถานะ')}
           ${th('ตัดหลังลับคม', true, 'นับจากวันลับคมล่าสุด (ทะเบียน หรือวันที่กดจบงานลับคมในแผน)')}
@@ -8497,16 +8513,27 @@ function renderToolingLife() {
         <tbody>${mcOrder.map(([mc, xs], gi) => {
           const e = xs.filter(x => x.left != null && x.left <= 0).length;
           const w = xs.filter(x => x.left != null && x.left > 0 && x.left <= SAW_OD_WARN_MM).length;
-          return (gi ? '</tbody><tbody><tr><td colspan="10" style="padding:0;height:10px;background:var(--bg-surface);border:none;"></td></tr>' : '') + '</tbody><tbody class="mc-box">'
-          + `<tr><td colspan="10" style="background:var(--bg-panel);padding:9px 14px;border:none;border-left:4px solid var(--accent);border-bottom:1px solid var(--border-light);">
+          return (gi ? '</tbody><tbody><tr><td colspan="11" style="padding:0;height:10px;background:var(--bg-surface);border:none;"></td></tr>' : '') + '</tbody><tbody class="mc-box">'
+          + `<tr><td colspan="11" style="background:var(--bg-panel);padding:9px 14px;border:none;border-left:4px solid var(--accent);border-bottom:1px solid var(--border-light);">
             <span style="display:inline-flex;align-items:baseline;gap:8px;color:var(--text-1);">
               <span style="font-size:11.5px;font-weight:700;color:var(--text-3);">เครื่อง</span>
               <span style="font-size:16px;font-weight:800;letter-spacing:.3px;">${escapeHtmlAttr(mc)}</span></span>
             <span style="float:right;font-size:12.5px;font-weight:600;color:var(--text-2);line-height:24px;">${xs.length} ใบ${
               e ? ` · <span style="background:var(--red);color:#fff;padding:2px 8px;border-radius:99px;">ถึงอายุ ${e}</span>` : ''}${
               w ? ` · <span style="background:var(--amber);color:#fff;padding:2px 8px;border-radius:99px;">ใกล้หมด ${w}</span>` : ''}</span>
-          </td></tr>` + xs.map(x => { const { r, u, st } = x; return `<tr style="cursor:pointer;" onclick="${jsCallAttr('goToSawBlade', r.id)}" title="กดเพื่อไปที่ใบนี้ในทะเบียนใบเลื่อย">
+          </td></tr>` + sawThickGroupsOf(xs).map(tg => {
+            // แยกกลุ่มตามความหนาใบในเครื่องเดียวกัน (ผู้ใช้ขอ 3 ธ.ค. 69) — บางไปหนา · ไม่ระบุความหนาไว้ท้าย
+            const te = tg.xs.filter(x => x.left != null && x.left <= 0).length;
+            const tw = tg.xs.filter(x => x.left != null && x.left > 0 && x.left <= SAW_OD_WARN_MM).length;
+            return `<tr><td colspan="11" style="padding:6px 14px 6px 22px;background:var(--bg-surface);border-left:4px solid var(--accent);
+                border-bottom:1px solid var(--border-light);">
+              <span style="font-size:13px;font-weight:800;color:var(--text-1);">${escapeHtmlAttr(tg.label)}</span>
+              <span style="font-size:12px;color:var(--text-3);margin-left:6px;">${tg.xs.length} ใบ${
+                te ? ` · <span style="color:var(--red);font-weight:700;">ถึงอายุ ${te}</span>` : ''}${
+                tw ? ` · <span style="color:var(--amber);font-weight:700;">ใกล้หมด ${tw}</span>` : ''}</span>
+            </td></tr>` + tg.xs.map(x => { const { r, u, st } = x; return `<tr style="cursor:pointer;" onclick="${jsCallAttr('goToSawBlade', r.id)}" title="กดเพื่อไปที่ใบนี้ในทะเบียนใบเลื่อย">
           <td><b>${escapeHtmlAttr(r.id || '—')}</b></td>
+          <td style="white-space:nowrap;">${sawThickPillHtml(r) || '<span class="muted">—</span>'}</td>
           <td style="text-align:right;${x.left != null && x.left <= 0 ? 'color:var(--red);font-weight:800;' : ''}">${x.cur != null ? escapeHtmlAttr(x.cur.toLocaleString()) : '<span class="muted">—</span>'}</td>
           <td style="text-align:right;" class="muted">${x.min != null ? escapeHtmlAttr(x.min.toLocaleString()) : '—'}</td>
           <td style="white-space:nowrap;">${leftCell(x)}</td>
@@ -8521,12 +8548,13 @@ function renderToolingLife() {
           <td class="muted">${escapeHtmlAttr(r.regrind || '—')}</td>
           <td class="muted">${u.lastGrind ? escapeHtmlAttr(fmtIsoDateThai(u.lastGrind)) : '—'}</td>
         </tr>`; }).join('');
-        }).join('') || `<tr><td colspan="10">${msg('ยังไม่มีใบเลื่อยในทะเบียน')}</td></tr>`}</tbody>
+          }).join('');
+        }).join('') || `<tr><td colspan="11">${msg('ยังไม่มีใบเลื่อยในทะเบียน')}</td></tr>`}</tbody>
       </table>
     </div>
     <div style="font-size:11.5px;color:var(--text-3);margin:8px 2px;">
       ${loaded ? '' : 'กำลังดึงยอดจากระบบผลิต… · '}อายุคิดจาก OD ปัจจุบันเทียบ OD หมดอายุในทะเบียน ·
-      แบ่งตามเครื่องในทะเบียน ในแต่ละเครื่องเรียงใบที่ถึงอายุ/เหลือน้อยสุดขึ้นก่อน · สถานะในทะเบียนไม่ได้เปลี่ยนเป็น "หมดอายุ" ให้เอง</div>`;
+      แบ่งตามเครื่องในทะเบียน แล้วแยกตามความหนาใบ ในแต่ละกลุ่มเรียงใบที่ถึงอายุ/เหลือน้อยสุดขึ้นก่อน · สถานะในทะเบียนไม่ได้เปลี่ยนเป็น "หมดอายุ" ให้เอง</div>`;
 }
 
 function prodSqUnmatchedHtml() {
