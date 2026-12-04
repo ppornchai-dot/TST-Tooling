@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.7';
+const APP_BUILD = '2026-12-04.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5271,8 +5271,7 @@ function setInUseRollForMachine(machine, setName, colorKey, forceSet, silent) {
   // (ถ้าปล่อยให้คิดจากสถานะปัจจุบันทุกครั้ง การทำซ้ำจะกลายเป็นสลับค่ากลับ)
   const already = forceSet === undefined ? inUseColorOnMachine(setName, machine) === colorKey : !forceSet;
   if (forceSet === undefined) {
-    cloudReapply = () => setInUseRollForMachine(machine, setName, colorKey, !already, true);
-    cloudReapplyTries = 0;
+    setCloudReapply(() => setInUseRollForMachine(machine, setName, colorKey, !already, true));
   }
   // กดสีเดิมซ้ำ = ปลดเฉพาะสีนั้นออก ไม่ไปแตะสีอื่นของ Size Roll เดียวกันที่อยู่เครื่องอื่น
   // เดิมล้างทุกสีของ Size Roll นั้นทิ้งหมดไม่ว่าอยู่เครื่องไหน Size Roll หนึ่งจึงตั้งได้ทีละเครื่อง
@@ -17350,9 +17349,21 @@ let cloudReapplyTries = 0;
 // เขียนถี่ๆ อยู่ การกดจบงานของช่างจึงถูกทิ้งบ่อย (ต้องกดซ้ำเองหลายรอบกว่าจะติด)
 const CLOUD_REAPPLY_MAX = 5;
 // ครอบการกดหนึ่งครั้งที่ต้องการให้ "ติดแน่นอน" — fn ต้องตั้งค่าเป็นค่าเดิมได้ซ้ำๆ อย่างปลอดภัย
-function withCloudRetry(fn) {
-  cloudReapply = fn;
+// กดหลายรายการติดกันระหว่างที่ยังเขียนขึ้น cloud ไม่เสร็จ — ต้องจำ "ทุกรายการ" ไว้ทำซ้ำ ไม่ใช่แค่รายการสุดท้าย
+// (เจอจริง 4 ธ.ค. 69: เลือกชุด Forming แล้วต่อด้วย Sizing ของเครื่อง P1 มีเครื่องอื่นเขียนแทรกพอดี
+//  ระบบทำซ้ำให้แค่ Sizing — Forming หายไป หน้าต่าง "Production Block เปลี่ยน Size" จึงเด้งถามอีก)
+function setCloudReapply(fn) {
+  const prev = (cloudWriteInFlight || cloudWritePending) ? cloudReapply : null;
+  cloudReapply = !prev ? fn : () => {
+    let r1;
+    try { r1 = prev(); } catch (e) { r1 = undefined; }
+    const r2 = fn();
+    return (r1 === 'noop' && r2 === 'noop') ? 'noop' : undefined;
+  };
   cloudReapplyTries = 0;
+}
+function withCloudRetry(fn) {
+  setCloudReapply(fn);
   // ยังเชื่อม cloud ไม่ได้ (ดึงข้อมูลครั้งแรกไม่สำเร็จ) — ที่กดนี้ลงแค่ในเครื่อง พอเชื่อมได้ ข้อมูลจาก cloud จะทับทิ้ง
   // จำไว้ทำซ้ำบนข้อมูลจริงทันทีที่เชื่อมได้ (initCloudSync) แล้วค่อยส่งขึ้น
   if (supabaseClient && !cloudSyncReady) { cloudPreSyncAction = fn; showCloudOfflineNotice(); }
@@ -17400,7 +17411,7 @@ async function flushCloudWrite() {
       if (error) { cloudWritePending = true; scheduleCloudWriteRetry(); break; }
       if (data && data.length) {
         cloudUpdatedAt = data[0].updated_at;
-        cloudReapply = null; cloudReapplyTries = 0;   // เขียนผ่านแล้ว ไม่ต้องทำซ้ำอีก
+        if (!cloudWritePending) { cloudReapply = null; cloudReapplyTries = 0; }   // เขียนผ่านแล้ว ไม่ต้องทำซ้ำอีก (ยังมีของรอเขียน = เก็บไว้ก่อน)
         cloudWriteSucceeded();
         continue;
       }
