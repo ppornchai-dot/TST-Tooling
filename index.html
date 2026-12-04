@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.6';
+const APP_BUILD = '2026-12-04.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11669,10 +11669,21 @@ function planDayCellSettingsHtml(iso, workType, color, bg, inline) {
   const whoBtn = chip('👤', names.map(x => x.v).join('/'),
     nameTip || 'ใส่ชื่อคนที่ทำงานของวันนี้', names.length,
     jsCallAttr('openPlanDayWorkerModal', iso, workType, ''));
-  if (!fillBtn && !otBtn && !whoBtn) return '';
+  // งานขัด Roll: ปุ่มเพิ่มกะดึกของวันนั้น แล้วดึงงานวันถัดไปมาวางให้เต็ม (ผู้ใช้ขอ 4 ธ.ค. 69)
+  let nightBtn = '';
+  if (workType === 'polish' && editable && !isPlanDayOff(iso)) {
+    const nightTasks = planTasks.filter(t => t && t.workType === 'polish' && t.shift === 'night' && taskDisplayDate(t) === iso);
+    const nightMin = nightTasks.reduce((n, t) => n + (Number(t.totalTime) || 0), 0);
+    nightBtn = chip('🌙', nightTasks.length ? formatMinutesAsHm(nightMin).replace('≈ ', '') : '',
+      nightTasks.length
+        ? 'กะดึกวันนี้มีงาน ' + nightTasks.length + ' รายการ — กดเพื่อดึงงานวันถัดไปมาเติมกะดึกให้เต็ม'
+        : 'เพิ่มกะดึก (20:00–05:00) ให้วันนี้ แล้วดึงงานวันถัดไปมาวางให้เต็ม',
+      nightTasks.length > 0, jsCallAttr('planPolishNightFill', iso));
+  }
+  if (!fillBtn && !otBtn && !whoBtn && !nightBtn) return '';
   return inline
-    ? `<span style="display:inline-flex;align-items:center;gap:3px;flex-shrink:0;">${fillBtn}${otBtn}${whoBtn}</span>`
-    : `<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:4px;">${fillBtn}${otBtn}${whoBtn}</div>`;
+    ? `<span style="display:inline-flex;align-items:center;gap:3px;flex-shrink:0;">${fillBtn}${nightBtn}${otBtn}${whoBtn}</span>`
+    : `<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:4px;">${fillBtn}${nightBtn}${otBtn}${whoBtn}</div>`;
 }
 
 // โควตา OT ของวันนั้นตามเวลาเลิกงานที่ตั้งไว้ (ทุกกะของประเภทงานนั้น)
@@ -11815,6 +11826,93 @@ function planFillDayNow(dateIso, workType) {
         + (mv.whole === false ? ' — ดึงมา ' + mv.pieceCount + '/' + mv.ofPieces + ' ชิ้น' : ' — ทั้งงาน')
         + ' จาก ' + fmtDateThai(parseISODate(mv.fromDate)) + ' → ' + mv.startTime + '–' + mv.endTime).join('\n')
     + (all.length > 6 ? '\n• และอีก ' + (all.length - 6) + ' รายการ' : ''));
+}
+
+// ─── เพิ่มกะดึกของงานขัด Roll ให้วันนั้น แล้วดึงงานวันถัดไปมาวางให้เต็ม (ผู้ใช้ขอ 4 ธ.ค. 69) ──────────
+// กะดึกขัด Roll มีเฉพาะบางวัน — ผู้ใช้กดเลือกเป็นวันๆ เอง (ปุ่ม 🌙 ในช่องวัน)
+// จุดเริ่ม = ต่อท้ายงานกะดึกที่มีอยู่แล้วของวันนั้น ไม่มี = 20:00 · เต็มที่ 05:00 (+ OT กะดึกถ้าตั้งไว้)
+// ดึงจากงานกะเช้าที่ยังไม่เริ่มของวันถัดไปตามลำดับคิว ชิ้นสุดท้ายตัดมาบางส่วนได้ (ตัวเดียวกับปุ่ม ⤵ เติมเวลาว่าง)
+// งานที่ถูกดึงไปกลายเป็นงานกะดึก · งานที่เหลือของวันต้นทางเลื่อนขึ้นมาเริ่มต้นกะ (applyPlanPullForward)
+function planPolishNightMoves(iso, sh) {
+  const wt = 'polish';
+  sh = sh || 'night';
+  const caps = planDayCapsFor(iso, wt);
+  const last = withPlanLane(sh === 'night' ? 'night' : 'day', () => planLastTaskOnDay(wt, iso, sh));
+  const anchor = last ? nextValidPlanContinuePoint(sh, last.endDate || iso, last.endTime, caps, wt)
+    : { date: iso, time: (SHIFTS[sh] || SHIFTS.morning).start };
+  const queueKey = (d, time) => d + ' ' + String(historyDayOrderMin(time)).padStart(5, '0');
+  const cands = planTasks.filter(t => t && t.workType === wt && t.shift !== 'night' && !t.otherWork
+      && t.endTime && t.endTime !== '—' && !planTaskIsSettled(t) && planTaskProgressState(t) === 'wait'
+      && taskDisplayDate(t) > iso)
+    .sort((a, b) => {
+      const ak = queueKey(taskDisplayDate(a), a.startTime), bk = queueKey(taskDisplayDate(b), b.startTime);
+      return ak !== bk ? ak.localeCompare(bk) : (a.id < b.id ? -1 : 1);
+    });
+  const moves = [];
+  let cd = anchor.date, ct = anchor.time;
+  for (let i = 0; i < cands.length; i++) {
+    const cand = cands[i];
+    if (!planTimeInWorkingDay(iso, sh, wt, cd, ct, caps)) break;
+    const mm = /^(\d{1,2}):(\d{2})$/.exec(ct);
+    if (!mm || !shiftAllowsMinute(sh, (+mm[1]) * 60 + (+mm[2]), caps, wt)) break;
+    const fit = planPullPieceFit(cand, cd, ct, sh, caps, iso);
+    if (!fit.taken.length) break;
+    moves.push({
+      id: cand.id, fromDate: cand.date, fromTime: cand.startTime,
+      date: cd, startTime: ct, shift: sh, caps,
+      endTime: fit.endTime, endDate: fit.endDate, otMinutes: 0, otMinutesByShift: {},
+      whole: fit.allWhole, pieces: fit.taken.map(p => p.idx), pieceMinutes: fit.taken.map(p => p.minutes),
+      totalTime: fit.taken.reduce((n, p) => n + p.minutes, 0), pieceCount: fit.taken.length, ofPieces: fit.ids.length,
+      label: (cand.rollSet || '') + (cand.rollColor ? ' · ' + rollColorLabelFor(cand.rollSet, cand.rollColor) : ''),
+    });
+    cd = fit.endDate; ct = fit.endTime;
+    if (!fit.allWhole) break;
+  }
+  return { anchor, moves, hadNight: !!last };
+}
+function planPolishNightFill(iso) {
+  if (!canEditPlan()) return;
+  if (isPlanDayOff(iso)) { alert('วันหยุดวางกะดึกไม่ได้'); return; }
+  if (iso < dailyTodayIso()) { alert('วันที่ผ่านไปแล้ว เพิ่มกะดึกไม่ได้'); return; }
+  const dayTxt = fmtDateThai(parseISODate(iso));
+  const plan = planPolishNightMoves(iso);
+  if (!plan.moves.length) {
+    alert(plan.hadNight ? 'กะดึกวันที่ ' + dayTxt + ' เต็มแล้ว หรือไม่มีงานวันถัดไปที่ยังไม่เริ่มให้ดึงมา'
+      : 'ไม่มีงานขัด Roll ของวันถัดไปที่ยังไม่เริ่มให้ดึงมาวางกะดึกวันที่ ' + dayTxt);
+    return;
+  }
+  const line = mv => '• ' + mv.label + (mv.whole === false ? ' — ' + mv.pieceCount + '/' + mv.ofPieces + ' ชิ้น' : ' — ทั้งงาน ' + mv.pieceCount + ' ชิ้น')
+    + ' จาก ' + fmtDateThaiShort(parseISODate(mv.fromDate)) + ' → ' + mv.startTime + '–' + mv.endTime;
+  const lines = plan.moves.map(line);
+  if (!confirm((plan.hadNight ? 'เติมกะดึก' : 'เพิ่มกะดึก (20:00–05:00)') + ' วันที่ ' + dayTxt
+      + ' แล้วดึงงานวันถัดไปมาวางให้เต็ม:\n\n' + lines.join('\n')
+      + '\n\nงานกะเช้าที่เหลือของวันถัดๆ ไปจะเลื่อนขึ้นมาต่อกันให้เอง\nยืนยันไหม?')) return;
+  let done = [];
+  withCloudRetry(() => {
+    const p = planPolishNightMoves(iso);   // คิดใหม่บนข้อมูลล่าสุด (รอบทำซ้ำหลังเขียนชน)
+    done = p.moves;
+    if (!p.moves.length) return 'noop';
+    const srcDays = p.moves.map(mv => taskDisplayDate(planTasks.find(t => t.id === mv.id) || { date: mv.fromDate, startTime: mv.fromTime }));
+    applyPlanPullForward('polish', 'night', p.moves);
+    // วันต้นทางเสียงานไปกะดึก — เลื่อนงานกะเช้าที่เหลือของวันถัดๆ ไปขึ้นมาต่อกันให้เต็มทีละวัน
+    // (ไม่งั้นวันต้นทางว่างทั้งวันแต่งานของวันหลังจากนั้นยังค้างที่เดิม) · หยุดเมื่อพ้นวันต้นทางแล้วไม่มีอะไรเลื่อนอีก
+    const lastSrc = srcDays.sort().slice(-1)[0];
+    let d = srcDays[0], guard = 0;
+    while (d && guard++ < 60) {
+      if (!isPlanDayOff(d)) {
+        const m = planPolishNightMoves(d, 'morning').moves;
+        if (m.length) applyPlanPullForward('polish', 'morning', m);
+        else if (d > lastSrc) break;
+        if (!planTasks.some(t => t && t.workType === 'polish' && t.shift !== 'night' && !t.otherWork
+            && !planTaskIsSettled(t) && taskDisplayDate(t) > d)) break;
+      }
+      d = addDaysIso(d, 1);
+    }
+    persistState();
+  });
+  renderCurrentPlanView();
+  if (typeof renderDailyTasks === 'function') renderDailyTasks();
+  if (!done.length) alert('ไม่ได้ย้ายงาน — ข้อมูลเปลี่ยนไประหว่างนั้น ลองกดใหม่อีกครั้ง');
 }
 
 // กดเติมเวลาว่างของวัน+กะนั้นเอง — ดึงงานของวันถัดไปมาวางต่อเท่าที่ทำได้จริงในเวลาที่เหลือ
@@ -15778,6 +15876,8 @@ function planPullForwardPlan(workType, dateIso, shiftKey, otCaps, opts) {
     .filter(t => planQ(t, workType) && t.endTime && t.endTime !== '—' && !planTaskIsSettled(t)
       && queueKey(taskDisplayDate(t), t.startTime) > tailKey)
     .filter(t => !sameSetOnly || !lastHere || sameSetAsHere(t))
+    // งานขัด Roll กะดึกเป็นวันที่เลือกไว้เอง — เติมกะเช้าไม่ดึงงานกะดึกมา (เติมกะดึกดึงงานกะเช้าวันถัดไปไปได้)
+    .filter(t => workType !== 'polish' || shiftKey === 'night' || t.shift !== 'night')
     .sort((a, b) => {
       const sa = sameSetAsHere(a) ? 0 : 1, sb = sameSetAsHere(b) ? 0 : 1;
       if (sa !== sb) return sa - sb;
