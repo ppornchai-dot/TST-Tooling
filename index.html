@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.5';
+const APP_BUILD = '2026-12-04.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -10254,7 +10254,9 @@ const PLAN_WORKTYPE_META = {
   // งานขัด Roll ไม่ต้องตั้งเครื่อง สลับชุดได้อิสระ (ปกติวันเดียวขัดหลายชุดอยู่แล้ว
   //  เช่น GI 2"x2" Forming → Sizing → TH ในวันเดียว) จึงเติมด้วยชุดอื่นได้
   cnc:    { label: 'แผนงาน CNC', field: 'grindTime', metricLabel: 'เวลาแต่ง Roll (นาที)', shifts: ['morning', 'night', 'both'], otMaxMin: 3 * 60, fillSameSetOnly: true, otNote: 'สูงสุด 3 ชม. — กะเช้า OT 17:00–20:00 / กะดึก 05:00–08:00 (หักพัก 20 นาที เหลือทำงาน 2 ชม. 40 นาที)' },
-  polish: { label: 'แผนงานขัด Roll', field: 'polishTime', metricLabel: 'เวลาขัด Roll (นาที)', shifts: ['morning'], otMaxMin: 12 * 60, otNote: 'สูงสุด 12 ชม. — OT 17:00–05:00 (หักพัก 20 นาที เหลือทำงาน 11 ชม. 40 นาที)' },
+  // กะดึกของงานขัด Roll มีแค่บางวัน (ผู้ใช้ขอ 4 ธ.ค. 69) — เลือกกะดึกเป็นรายงานในฟอร์ม · งานกะดึกเป็นคิวแยก (planTaskLane = 'night')
+  //   ไม่มี 'both' — งานกะเช้าไม่ไหลลงกะดึกเอง (วันที่ไม่มีคนขัดกะดึกต้องไม่ถูกวางกะดึก)
+  polish: { label: 'แผนงานขัด Roll', field: 'polishTime', metricLabel: 'เวลาขัด Roll (นาที)', shifts: ['morning', 'night'], otMaxMin: 12 * 60, otNote: 'สูงสุด 12 ชม. — OT 17:00–05:00 (หักพัก 20 นาที เหลือทำงาน 11 ชม. 40 นาที)' },
   // แต่ง Roll SQ — ใช้ช่างและเครื่องคนละชุดกับงานแต่ง Roll (CNC) จึงเป็นประเภทงานแยก
   // ซึ่งแปลว่ามีคิวเวลาของตัวเอง เดินคู่ขนานกับ CNC ได้ ไม่ต้องรอกัน (ทุกตัวที่จัดคิว/เติมเวลา
   // ไล่ทีละประเภทงานอยู่แล้ว เช่น autoFixPlanSequencing · rechainPlanTasksAfter)
@@ -12300,6 +12302,7 @@ function planChipSetLabel(t) {
 }
 // ขอบซ้ายสีประจำเครื่องลับ — แยกสองคิวที่วางคู่กันในช่องวันเดียวกันได้ด้วยตา
 function planChipLaneStyle(t) {
+  if (t && t.workType === 'polish' && (t.__origin || t).shift === 'night') return 'border-left:4px solid var(--purple);';
   if (!t || t.workType !== 'saw' || t.otherWork) return '';
   return 'border-left:4px solid ' + sawGrinderColor(sawTaskGrinder(t.__origin || t)) + ';';
 }
@@ -12326,7 +12329,7 @@ function planCalendarChip(t, editable, extraStyle) {
   const timeText = hasTime ? t.startTime + '–' + t.endTime + (dayOff > 0 ? ' (+' + dayOff + ' วัน)' : '') : '';
   const timeHtml = timeText ? `<span class="pcc-time">${escapeHtmlAttr(timeText)}</span>` : '';
   // ปฏิทินรวมทั้ง CNC และขัด Roll ไว้ด้วยกันแล้ว ติดไอคอนประเภทงานไว้หน้าชื่อชุดให้แยกออกด้วยตาเปล่า
-  const typeIcon = t.workType === 'polish' ? '✦ ' : '⚙ ';
+  const typeIcon = t.workType === 'polish' ? ((t.__origin || t).shift === 'night' ? '🌙 ' : '✦ ') : '⚙ ';
   const typeLabel = (PLAN_WORKTYPE_META[t.workType] || {}).label || '';
   extraStyle = (extraStyle || '') + planChipLaneStyle(t);
   const fullTitle = `[${prog.label}] ${typeLabel} · ${SHIFTS[t.shift]?.label || ''} — ${planChipSetLabel(t)}${hasColor ? ' · ' + color : ''} — ${rollText} — ${t.rollName}`
@@ -12392,7 +12395,7 @@ function planMergedCalendarChip(group, editable, extraStyle) {
   const sub = (hasColor ? color + ' · ' : '') + total + ' ' + unit;
   const dayOff = endDayOffset(taskSessionShiftKey(last), last.date, last.startTime, last.endDate || last.date, last.endTime, last.workType);
   const timeText = first.startTime + '–' + last.endTime + (dayOff > 0 ? ' (+' + dayOff + ' วัน)' : '');
-  const typeIcon = first.workType === 'polish' ? '✦ ' : '⚙ ';
+  const typeIcon = first.workType === 'polish' ? ((first.__origin || first).shift === 'night' ? '🌙 ' : '✦ ') : '⚙ ';
   const typeLabel = (PLAN_WORKTYPE_META[first.workType] || {}).label || '';
   const detail = group.map(t => '· ' + t.startTime + '–' + t.endTime + '  ' + fmtRollAmount(planPartRollAmount(t)) + ' ' + unit).join('\n');
   // ใบเลื่อย/Roll SQ เก็บชื่อชุดเป็นคีย์ภายใน (SAW:all / SQ:…) — แสดงชื่อที่อ่านได้ (planSetLabel)
@@ -12870,6 +12873,7 @@ function planTaskFormFields() {
       border-radius:7px;padding:7px 10px;margin-bottom:10px;line-height:1.55;"></div>
     <!-- ไม่มีปุ่มเลือกกะในฟอร์มแล้ว — กะมาจากหมวดที่กดเพิ่ม (CNC แยกกะเช้า/กะดึก) หรือจากตัวงานตอนแก้ไข -->
     <input type="hidden" id="pf-shift" value="morning">
+    <div id="pf-polish-shift" style="display:none;margin-bottom:10px;"></div>
     <div class="modal-row" id="pf-morning-row">
       <div class="form-group"><label class="form-label">🌤 เริ่มงานกะเช้า</label><input class="form-input" id="pf-start-morning" type="text" inputmode="numeric" placeholder="เช่น 08:00" maxlength="5" onchange="normalizeTimeInput(this);updatePlanEndTime()"></div>
       <div class="form-group"><label class="form-label">จบงานกะเช้า — คำนวณให้อัตโนมัติ</label><input class="form-input" id="pf-end-morning" type="text" disabled></div>
@@ -13429,7 +13433,51 @@ function applySawPlanFormLayout() {
 // เวลาเริ่มของงานใหม่ = ท้ายคิวของเครื่องลับนั้น
 var planFormSawLane = 1;
 var planFormSawLanePreset = null;   // ตั้งก่อนเปิดฟอร์ม (เช่นกดการ์ดใบรอลับคม) ให้เปิดมาที่เครื่องของใบนั้น
-function planFormLane() { return planFormWorkType() === 'saw' ? planFormSawLane : null; }
+function planFormLane() {
+  const wt = planFormWorkType();
+  if (wt === 'saw') return planFormSawLane;
+  if (wt === 'polish') return (document.getElementById('pf-shift') || {}).value === 'night' ? 'night' : 'day';
+  return null;
+}
+// ปุ่มเลือกกะของงานขัด Roll (กะเช้า / กะดึก) — กะดึกมีเฉพาะบางวัน เลือกเป็นรายงาน
+function renderPlanPolishShiftPicker() {
+  const box = document.getElementById('pf-polish-shift');
+  if (!box) return;
+  const show = planFormWorkType() === 'polish';
+  box.style.display = show ? '' : 'none';
+  if (!show) { box.innerHTML = ''; return; }
+  const cur = (document.getElementById('pf-shift') || {}).value === 'night' ? 'night' : 'morning';
+  const opts = [['morning', '🌤 กะเช้า', '08:00–17:00', 'var(--amber)'], ['night', '🌙 กะดึก', '20:00–05:00', 'var(--purple)']];
+  box.innerHTML = `<label class="form-label">กะ</label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">${opts.map(([k, label, range, c]) => {
+      const on = cur === k;
+      return `<button type="button" class="btn btn-sm" onclick="${jsCallAttr('setPlanFormPolishShift', k)}"
+        style="font-weight:800;padding:7px 14px;border-radius:8px;border:2px solid ${c};
+               background:${on ? c : 'transparent'};color:${on ? '#fff' : c};">${label}
+        <span style="font-weight:600;opacity:.85;">${range}</span></button>`;
+    }).join('')}</div>
+    <div style="font-size:11px;color:var(--text-3);margin-top:4px;">เลือกกะดึกเฉพาะวันที่มีคนขัดกะดึก — งานกะดึกเป็นคิวแยก ไม่ดันงานกะเช้า</div>`;
+}
+let planFormPickedDate = null;   // วันที่กดเพิ่มงานมา — สลับกะแล้วคิดท้ายคิวจากวันนี้ใหม่
+function setPlanFormPolishShift(k) {
+  if (((document.getElementById('pf-shift') || {}).value || 'morning') === k) return;
+  if (!currentEditingPlanTaskId && planFormPickedDate) {
+    // งานใหม่: ท้ายคิวของกะที่เลือก นับจาก "วันที่กดเพิ่ม" (กะเช้าวันนั้นเต็มแล้วฟอร์มเลื่อนไปวันถัดไป
+    //   แต่กะดึกของวันนั้นยังว่าง — ต้องกลับมาวันที่กด ไม่ใช่ค้างวันที่เลื่อนไปของกะเช้า)
+    setPlanShiftButtons(k);
+    const q = withPlanLane(planFormLane(), () => planQueueEndFor('polish', planFormPickedDate, k));
+    setPlanFormDate('pf-date', q.date);
+    const mEl = document.getElementById('pf-start-morning'), nEl = document.getElementById('pf-start-night');
+    if (mEl) mEl.value = k === 'morning' ? q.time : '';
+    if (nEl) nEl.value = k === 'night' ? q.time : '';
+    const moved = document.getElementById('pf-queue-moved');
+    if (moved) { moved.style.display = 'none'; moved.innerHTML = ''; }
+    updatePlanEndTime();
+  } else {
+    applyPlanFormShift(k);   // แก้งานเดิม: คงวันที่ไว้ ตั้งกะ + เวลาเริ่มของกะนั้น
+  }
+  renderPlanPolishShiftPicker();
+}
 function renderPlanSawLanePicker() {
   const box = document.getElementById('pf-saw-lane');
   if (!box) return;
@@ -14953,7 +15001,8 @@ function openPlanTaskModal(mode, taskId, presetDate, presetShift) {
   // ใบเลื่อย: งานเดิม = เครื่องลับของงานนั้น · งานใหม่ = เครื่องที่ส่งมา (การ์ดใบรอลับคม) หรือเครื่องลับ 1
   planFormSawLane = workType === 'saw' ? (task ? sawTaskGrinder(task) : (planFormSawLanePreset || 1)) : 1;
   planFormSawLanePreset = null;
-  const formLane = workType === 'saw' ? planFormSawLane : null;
+  const formLane = workType === 'saw' ? planFormSawLane
+    : workType === 'polish' ? (((task ? task.shift : presetShift) === 'night') ? 'night' : 'day') : null;
   const workTypeLabel = PLAN_WORKTYPE_META[workType].label;
   document.getElementById('modal-title').textContent = mode === 'edit' ? ('แก้ไขงาน — ' + workTypeLabel) : ('เพิ่มงานใหม่ — ' + workTypeLabel);
   document.getElementById('modal-body').innerHTML = planTaskFormFields();
@@ -14965,6 +15014,7 @@ function openPlanTaskModal(mode, taskId, presetDate, presetShift) {
   // chainFrom เหลือไว้ใช้เป็นค่าเริ่มต้นของ "ผู้ปฏิบัติงาน" อย่างเดียว เพราะมักเป็นคนเดิมกับงานล่าสุด
   const chainFrom = !task ? withPlanLane(formLane, () => findLatestPlanTaskEnd(workType)) : null;
   const pickedDate = task ? task.date : (presetDate || toISODate(planViewDate));
+  planFormPickedDate = task ? null : pickedDate;
   // งานใหม่ยึดกะของหัวข้อที่กดเพิ่มมา ไม่มีก็กะเช้า (เดิมยึดกะที่กำลังกรองอยู่ ซึ่งไม่มีปุ่มกรองกะแล้ว)
   let defaultShift = (task ? task.shift : null) || presetShift || 'morning';
   // งานใหม่ต้องเริ่มด้วยกะที่ประเภทงานนี้ทำได้ (งานขัด Roll = กะเช้าเท่านั้น)
@@ -15002,6 +15052,7 @@ function openPlanTaskModal(mode, taskId, presetDate, presetShift) {
     const startFieldId = defaultShift === 'night' ? 'pf-start-night' : 'pf-start-morning';
     document.getElementById(startFieldId).value = startValue;
   }
+  renderPlanPolishShiftPicker();
   populatePlanRollSetSelect(task ? task.rollSet : null);
   const autoColor = populatePlanRollColorSelect(task ? task.rollSet : null, task ? task.rollColor : null);
   fillPlanRollReadonly(task ? task.rollSet : null, task ? (task.rollColor || null) : (autoColor || null), task ? task.rollIds : null, currentEditingPlanTaskId); // คำนวณเวลาเริ่ม/จบของแต่ละกะให้อัตโนมัติในตัว — คงรายการ Roll ที่เลือกไว้เดิมถ้าเป็นการแก้ไข
@@ -15040,7 +15091,7 @@ function openPlanTaskModal(mode, taskId, presetDate, presetShift) {
   // บันทึกงานลับคม: หาท้ายคิว/เวลาว่างเฉพาะคิวของเครื่องลับที่เลือกในฟอร์ม
   document.querySelector('.modal-footer .btn-primary').onclick = function() {
     const btnEl = this;
-    return withPlanLane(workType === 'saw' ? planFormSawLane : null, () => planTaskModalSave.call(btnEl));
+    return withPlanLane(planFormLane(), () => planTaskModalSave.call(btnEl));
   };
   const planTaskModalSave = function() {
     const g = id => (document.getElementById(id)||{}).value.trim();
@@ -22890,12 +22941,21 @@ function sawTaskGrinder(t) {
   }
   return 1;
 }
-function planTaskLane(t) { return t && t.workType === 'saw' ? sawTaskGrinder(t) : 0; }
+function planTaskLane(t) {
+  if (!t) return 0;
+  if (t.workType === 'saw') return sawTaskGrinder(t);
+  // งานขัด Roll กะดึก = คิวของตัวเอง (คนละคนกับกะเช้า) ไม่ดัน/ไม่ต่อคิวกับงานกะเช้า
+  if (t.workType === 'polish' && t.shift === 'night') return 'night';
+  return 0;
+}
 function planSameLane(a, b) { return planTaskLane(a) === planTaskLane(b); }
 // งานนี้อยู่ในคิวที่กำลังดูไหม (ประเภทงาน + เครื่องลับที่จำกัดไว้)
 function planQ(t, workType) {
   if (!t || t.workType !== workType) return false;
-  return planLaneScope == null || workType !== 'saw' || sawTaskGrinder(t) === planLaneScope;
+  if (planLaneScope == null) return true;
+  if (workType === 'saw') return sawTaskGrinder(t) === planLaneScope;
+  if (workType === 'polish') return (planTaskLane(t) || 'day') === planLaneScope;   // 'day' = คิวกะเช้า
+  return true;
 }
 function withPlanLane(lane, fn) {
   const prev = planLaneScope;
