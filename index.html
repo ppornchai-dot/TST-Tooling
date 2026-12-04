@@ -141,6 +141,20 @@ body{
 }
 .nav-item svg{flex-shrink:0;opacity:.8;}
 .nav-item.active svg{opacity:1;}
+/* ปุ่ม "เข้าไปทำงานขัด Roll" ตอนวันนั้นไม่มีงานแต่ง Roll (CNC) เหลือ — กรอบเขียวเรืองแสง + แสงวาววิ่งไปมา (ผู้ใช้ขอ 4 ธ.ค. 69) */
+.help-polish-glow{position:relative;overflow:hidden;animation:hpGlow 1.6s ease-in-out infinite;}
+.help-polish-glow::after{content:'';position:absolute;top:-20%;left:-45%;width:38%;height:140%;pointer-events:none;
+  background:linear-gradient(100deg,transparent 0%,rgba(255,255,255,.08) 25%,rgba(255,255,255,.6) 50%,rgba(255,255,255,.08) 75%,transparent 100%);
+  transform:skewX(-18deg);animation:hpShine 1.8s ease-in-out infinite alternate;}
+@keyframes hpShine{0%{left:-45%;}100%{left:110%;}}
+@keyframes hpGlow{
+  0%,100%{box-shadow:0 0 0 3px #16a34a,0 0 8px 2px rgba(34,197,94,.45);}
+  50%{box-shadow:0 0 0 3px #4ade80,0 0 20px 6px rgba(34,197,94,.85);}
+}
+@media (prefers-reduced-motion: reduce){
+  .help-polish-glow{animation:none;box-shadow:0 0 0 3px #16a34a,0 0 12px 3px rgba(34,197,94,.6);}
+  .help-polish-glow::after{animation:none;display:none;}
+}
 .nav-badge{
   margin-left:auto;
   background:var(--red);color:#fff;
@@ -2567,7 +2581,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.8';
+const APP_BUILD = '2026-12-04.9';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -23914,6 +23928,23 @@ function refreshHelpPolishBtn() {
     b.style.color = '#fff';
     b.title = 'ว่างจากงานแต่ง Roll แล้วมาช่วยขัด Roll — กดแล้วจะสลับไปดูคิวงานขัด Roll';
   }
+  // วันที่ดูอยู่ไม่มีงานแต่ง Roll (CNC) ที่ยังทำไม่เสร็จ → ให้ปุ่มเด่นเป็นจุดสายตา (ยังอยู่ฝั่ง CNC เท่านั้น)
+  let idle = false;
+  if (!helpPolishOn) {
+    try { idle = !dailyHasOpenCncWork(dailyViewDate); } catch (e) { idle = false; }
+  }
+  b.classList.toggle('help-polish-glow', idle);
+  if (idle) b.title = 'วันนี้ไม่มีงานแต่ง Roll (CNC) เหลือแล้ว — กดเพื่อไปช่วยขัด Roll';
+}
+// วันนั้นมีงานแต่ง Roll (CNC) ตามแผนที่ยังไม่เสร็จไหม (นับส่วนของงานที่ตกวันนั้น · งานแทรก CNC ที่ยังไม่เสร็จด้วย)
+function dailyHasOpenCncWork(day) {
+  const planOpen = (planTasks || []).some(t => t && t.workType === 'cnc'
+    && planTaskProgressState(t) !== 'done'
+    && planTaskDayParts(t).some(p => taskDisplayDate(p) === day));
+  if (planOpen) return true;
+  return (typeof dailyChecklistTasks !== 'undefined' ? dailyChecklistTasks : []).some(x => x
+    && (!x.date || x.date === day) && insertTaskWorkType(x) === 'cnc'
+    && (dailyStatusByDate[day] || {})[x.id] !== 'done');
 }
 // ช่าง CNC เห็นเฉพาะงานแต่ง Roll และช่างขัด Roll เห็นเฉพาะงานขัด — คืน null ถ้าไม่ถูกจำกัด (admin/หัวหน้า/ช่างเครื่อง)
 // ใช้ทั้งหน้างานประจำวันและหน้าวางแผน แทนปุ่มกรองประเภทงานที่เอาออกไปแล้วทั้งสองหน้า
@@ -25048,6 +25079,7 @@ setInterval(() => {
 }, 60000);
 
 function renderDailyTasks() {
+  try { refreshHelpPolishBtn(); } catch (e) { /* ปุ่มพังก็ไม่ให้กระทบการวาดหน้า */ }
   // ชุด Roll เดินงานต่อเอง (วางแผนแต่ง/ขัด · แต่งเสร็จ → รอขัด · ขัดเสร็จ → พร้อมใช้) — ตั้งเวลาไว้ ไม่เขียนระหว่างวาด
   try { rollAutoFlowKick(); } catch (e) { /* ตรวจไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
   const tbody = document.getElementById('tbody-daily');
