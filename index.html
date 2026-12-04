@@ -141,18 +141,23 @@ body{
 }
 .nav-item svg{flex-shrink:0;opacity:.8;}
 .nav-item.active svg{opacity:1;}
-/* ปุ่ม "เข้าไปทำงานขัด Roll" ตอนวันนั้นไม่มีงานแต่ง Roll (CNC) เหลือ — กรอบเขียวเรืองแสง + แสงวาววิ่งไปมา (ผู้ใช้ขอ 4 ธ.ค. 69) */
-.help-polish-glow{position:relative;overflow:hidden;animation:hpGlow 1.6s ease-in-out infinite;}
+/* ปุ่ม "เข้าไปทำงานขัด Roll" ตอนวันนั้นไม่มีงานแต่ง Roll (CNC) เหลือ — เป็นจุดสายตา (ผู้ใช้ขอ 4 ธ.ค. 69)
+   ม่วง (สีงานขัด Roll) ไล่เฉดสว่างขึ้นลง + กรอบทองเรืองแสง (ทองคู่กับม่วงเข้ากันและตัดกันชัด) + แสงวาววิ่งไปมา */
+.help-polish-glow{position:relative;overflow:hidden;
+  background:linear-gradient(110deg,#5b21b6 0%,#7c3aed 35%,#a855f7 50%,#7c3aed 65%,#5b21b6 100%) !important;
+  background-size:220% 100% !important;color:#fff !important;text-shadow:0 1px 2px rgba(0,0,0,.35);
+  animation:hpGlow 1.6s ease-in-out infinite,hpBg 3.2s ease-in-out infinite alternate;}
 .help-polish-glow::after{content:'';position:absolute;top:-20%;left:-45%;width:38%;height:140%;pointer-events:none;
-  background:linear-gradient(100deg,transparent 0%,rgba(255,255,255,.08) 25%,rgba(255,255,255,.6) 50%,rgba(255,255,255,.08) 75%,transparent 100%);
+  background:linear-gradient(100deg,transparent 0%,rgba(255,255,255,.08) 25%,rgba(255,255,255,.55) 50%,rgba(255,255,255,.08) 75%,transparent 100%);
   transform:skewX(-18deg);animation:hpShine 1.8s ease-in-out infinite alternate;}
 @keyframes hpShine{0%{left:-45%;}100%{left:110%;}}
+@keyframes hpBg{0%{background-position:0% 50%;}100%{background-position:100% 50%;}}
 @keyframes hpGlow{
-  0%,100%{box-shadow:0 0 0 3px #16a34a,0 0 8px 2px rgba(34,197,94,.45);}
-  50%{box-shadow:0 0 0 3px #4ade80,0 0 20px 6px rgba(34,197,94,.85);}
+  0%,100%{box-shadow:0 0 0 3px #f59e0b,0 0 10px 2px rgba(245,158,11,.45);}
+  50%{box-shadow:0 0 0 3px #fcd34d,0 0 22px 7px rgba(251,191,36,.8);}
 }
 @media (prefers-reduced-motion: reduce){
-  .help-polish-glow{animation:none;box-shadow:0 0 0 3px #16a34a,0 0 12px 3px rgba(34,197,94,.6);}
+  .help-polish-glow{animation:none;box-shadow:0 0 0 3px #f59e0b,0 0 14px 4px rgba(245,158,11,.6);}
   .help-polish-glow::after{animation:none;display:none;}
 }
 /* ปุ่มสีของแถวที่ระบบรอให้เลือก — ขอบส้มกะพริบ บอกว่าต้องกดตรงนี้ */
@@ -2585,7 +2590,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.10';
+const APP_BUILD = '2026-12-04.11';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
