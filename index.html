@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.4';
+const APP_BUILD = '2026-12-04.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4674,6 +4674,25 @@ function rollAutoPlanAnchor(x) {
   day.setHours(sm ? +sm[1] : 8, sm ? +sm[2] : 0, 0, 0);
   return new Date(Math.max(Date.parse(rem), day.getTime())).toISOString();
 }
+// วางหลายชุดต่อกันในรอบเดียว (Forming → Sizing → TH) — ชุดถัดไปต้องเริ่มไม่ก่อนงานที่เพิ่งวางของชุดก่อนหน้าจบ
+// เดิมคิดท้ายคิวเฉพาะ "วันเดียว" งานที่ถูกแบ่งข้ามหลายวันจึงถูกแซง (เจอจริง 4 ธ.ค. 69: Forming ส่วนสุดท้ายไปอยู่หลัง Sizing/TH)
+function rollAutoPlanChainAnchor(anchor, afterMs) {
+  if (!(afterMs > 0)) return anchor;
+  const a = anchor === true ? Date.now() : Date.parse(anchor);
+  return afterMs > a ? new Date(afterMs).toISOString() : anchor;
+}
+function planTasksEndMs(taskIds) {
+  let max = 0;
+  (taskIds || []).forEach(id => {
+    const t = planTasks.find(x => x.id === id);
+    const m = t && /^(\d{1,2}):(\d{2})/.exec(t.endTime || '');
+    if (!m) return;
+    const d = parseISODate(t.endDate || t.date);
+    d.setHours(+m[1], +m[2], 0, 0);
+    if (d.getTime() > max) max = d.getTime();
+  });
+  return max;
+}
 let rollAutoFlowFgWait = false;
 const rollAutoFlowHasWork = () => { const w = rollAutoFlowWork(); return !!(w.advance.length || w.plan.length); };
 let rollAutoFlowTimer = null;
@@ -4714,6 +4733,7 @@ function rollAutoFlowNow() {
     });
     if (moved.length) w = rollAutoFlowWork();   // แต่งเสร็จ → รอขัด แล้ววางแผนขัดต่อในรอบเดียวกันเลย
     const made = [];
+    const chainEnd = {};   // ประเภทงาน → เวลาจบของงานที่เพิ่งวางล่าสุด (ms)
     // Forming → Sizing → TH ของชุดเดียวกันต่อกันในคิว
     w.plan.sort((p, q) => (p.wt === q.wt ? 0 : p.wt === 'cnc' ? -1 : 1) || p.e.set.localeCompare(q.e.set, 'th', { numeric: true }))
       .forEach(x => {
@@ -4723,7 +4743,8 @@ function rollAutoFlowNow() {
         const fill = known.length ? Math.max(...known) : 0;
         // เริ่มที่เวลาถอด Roll (วันนั้นไม่มีงานอื่น) · มีงานเลยเวลานั้นอยู่แล้ว = ต่อท้ายคิว
         const at = fill ? planAutoTaskAtQueueEnd(x.wt, x.e.set, ids, x.rolls, reg.map(v => v > 0 ? v : fill),
-          reg.some(v => !(v > 0)), rollAutoPlanAnchor(x), x.e.colorKey) : null;
+          reg.some(v => !(v > 0)), rollAutoPlanChainAnchor(rollAutoPlanAnchor(x), chainEnd[x.wt]), x.e.colorKey) : null;
+        if (at) chainEnd[x.wt] = Math.max(chainEnd[x.wt] || 0, planTasksEndMs(at.taskIds));
         x.rolls.forEach(r => { r[x.cfg.mark] = x.token; });   // จดไว้แม้วางไม่ได้ — ไม่ต้องลองซ้ำทุกครั้งที่วาดหน้า
         if (at) made.push({ e: x.e, wt: x.wt, verb: x.cfg.verb, n: ids.length, ...at });
       });
