@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.1';
+const APP_BUILD = '2026-12-04.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5580,6 +5580,28 @@ function dashTaskWorkerName(t) {
   return n && n !== '—' ? n : '';
 }
 function dashWhoAdd(set, name) { const n = String(name || '').trim(); if (n && n !== '—') set.add(n); }
+// เวลาของชุดที่กำลังทำ แบบเดียวกับการ์ดใบเลื่อย (ผู้ใช้ขอ 4 ธ.ค. 69): "เริ่ม 10:30 · กำลังทำ 23 นาที · แผน 45 นาที"
+//   ยึดชิ้นที่กดเริ่มก่อนสุดในบรรดาชิ้นที่ยังไม่จบ (R/L ของ Roll SQ ทำพร้อมกัน — นับครั้งเดียว)
+//   มีชิ้นที่ทำอยู่ = ตัวนับเดินเอง (daily-run-min) · พักงานทุกชิ้น = นับถึงตอนกดพัก · แผน = นาทีรวมของงานตามแผนในกลุ่ม
+function dashRunTimeHtml(runPieces, planMin) {
+  if (!runPieces || !runPieces.length) return '';
+  const withAt = runPieces.map(x => ({ ...x, at: pieceStartMs(x.t, x.entry) })).filter(x => x.at != null);
+  if (!withAt.length) return '';
+  const running = withAt.filter(x => x.entry.status === 'in_progress');
+  const pick = (running.length ? running : withAt).reduce((a, b) => (b.at < a.at ? b : a));
+  const parts = [escapeHtmlAttr('เริ่ม ' + pick.entry.startTime)];
+  if (running.length) {
+    parts.push(`<span class="daily-run-min" data-at="${pick.at}" data-tid="${escapeHtmlAttr(pick.t.id)}"
+      data-start="${escapeHtmlAttr(pick.entry.startTime)}" data-std="${planMin || ''}" data-paused="${Math.max(0, parseFloat(pick.entry.pausedMin) || 0)}"
+      style="font-weight:800;"></span>`);
+  } else {
+    const w = planWorkMinutesBetween(pick.t, pick.at, Date.now()).worked - (parseFloat(pick.entry.pausedMin) || 0)
+      - (pick.entry.pausedAt ? pauseWorkMinutes(pick.t, pick.entry.pausedAt, nowHHMM(), Date.now()) || 0 : 0);
+    if (w >= 0 && w <= DAILY_RUN_MIN_MAX) parts.push('<b>ทำแล้ว ' + escapeHtmlAttr(fmtHrMinTh(w)) + ' (พักงาน)</b>');
+  }
+  if (planMin) parts.push(escapeHtmlAttr('แผน ' + fmtHrMinTh(planMin)));
+  return parts.join(' · ');
+}
 function getWorkingRollEntries(workType) {
   // การ์ดนี้วาดนอกรอบของหน้าวางแผน — ล้างแคชนาทีต่อชิ้นเองก่อน ไม่งั้นสัดส่วนค้างของเก่า
   if (typeof clearPlanGroupPieceMinutesCache === 'function') clearPlanGroupPieceMinutesCache();
@@ -5629,7 +5651,7 @@ function getWorkingRollEntries(workType) {
         colorLabel: colorMeta ? colorMeta.label : 'ไม่ระบุสี',
         dot: colorMeta ? colorMeta.dot : '#9CA3AF',
         doing: 0, done: 0, total: 0, remainAmt: 0, dates: new Set(), tasks: [], ids: new Set(), doneIds: new Set(),
-        active: false, whoSet: new Set(),
+        active: false, whoSet: new Set(), runPieces: [], planMin: 0,
       });
     }
     const e = byKey.get(key);
@@ -5642,8 +5664,10 @@ function getWorkingRollEntries(workType) {
       // คนที่ลงมือทำจริง (กดเริ่ม/กดจบชิ้นในรอบนี้) — แผนแต่ง/ขัด Roll ส่วนใหญ่ไม่ได้ระบุช่างไว้
       const p = pieces[idx] || {};
       if (p.status) dashWhoAdd(e.whoSet, p.status === 'done' ? (p.doneBy || p.startBy) : p.startBy);
+      if ((p.status === 'in_progress' || p.status === 'paused') && p.startTime) e.runPieces.push({ t, entry: p });
     });
     dashWhoAdd(e.whoSet, dashTaskWorkerName(t));
+    e.planMin += Number(t.totalTime) || 0;
     e.total = e.ids.size; e.done = e.doneIds.size;
     e.dates.add(d);
     // เก็บงานตามแผนที่ยุบมารวมกันไว้ด้วย เพื่อให้กดจาก Dashboard แล้วเด้งไปหางานนั้นได้
@@ -5675,7 +5699,7 @@ function getWorkingRollEntries(workType) {
   return [...byKey.values()].map(e => {
     // กดแล้วไปที่งานของวันแรกสุดในกลุ่ม (งานที่ต้องจัดการก่อน)
     const first = e.tasks.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] || null;
-    return { ...e, who: [...e.whoSet], firstDate: [...e.dates].sort()[0], dayCount: e.dates.size,
+    return { ...e, who: [...e.whoSet], runHtml: dashRunTimeHtml(e.runPieces, e.planMin), firstDate: [...e.dates].sort()[0], dayCount: e.dates.size,
              taskId: first && first.id, taskDate: first && first.date, workType: first && first.workType };
   })
     .concat(inserts)
@@ -5799,7 +5823,9 @@ function dashRollWorkingChipHtml(e, accentVar, bgVar) {
   }[e.cat];
   // งานแทรกไม่ได้นับเป็นชิ้น Roll — ใช้คำอธิบายของตัวเอง (ดู detailNote ใน getWorkingRollEntries)
   const detail = (e.detailNote || (e.cat === 'wait' ? `ตามแผน ${e.total} ${unit}` : `เสร็จ ${e.done}/${e.total} ${unit}`))
+    + (e.runHtml && e.cat !== 'done' ? ' · ' + e.runHtml : '')
     + (e.who && e.who.length ? ' · ' + escapeHtmlAttr(e.who.join(', ')) : '');
+  if (e.runHtml && e.cat !== 'done') setTimeout(ensureDailyRunMinTimer, 0);
   // กดแล้วเด้งไปหน้างานประจำวันของวันนั้นเลย จะกดเริ่ม/จบงานต่อได้ทันที
   const jump = e.jumpAttr ? e.jumpAttr : e.insert
     ? jsCallAttr('goToDailyInsert', e.taskId, e.taskDate || '')
@@ -10906,7 +10932,7 @@ function refreshDailyRunMinutes() {
     const over = isFinite(std) && mins > std;
     const idle = wk && !wk.active;
     el.style.color = idle ? 'var(--text-3)' : over ? 'var(--amber)' : 'var(--accent)';
-    el.textContent = 'กำลังทำ ' + mins.toLocaleString() + ' นาที' + (idle ? ' · หยุดนับ (' + wk.why + ')' : '');
+    el.textContent = 'กำลังทำ ' + fmtHrMinTh(mins) + (idle ? ' · หยุดนับ (' + wk.why + ')' : '');   // ชม. + นาที (ผู้ใช้ขอ 3 ธ.ค. 69)
     el.title = 'เริ่มงาน ' + el.dataset.start + ' — ผ่านไปแล้ว ' + mins.toLocaleString() + ' นาที'
       + (mins >= 60 ? ' (' + formatMinutesAsHm(mins).replace('≈ ', '') + ')' : '')
       + (isFinite(std)
