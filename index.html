@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-03.19';
+const APP_BUILD = '2026-12-04.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7376,7 +7376,8 @@ function sawWorkingCardHtml() {
     const paused = e.entry.status === 'paused';
     return {
       grinder: sawGrinderNo(e.r.machine) || 1,
-      set: 'ใบเลื่อย รหัส ' + (e.r.id || '—'),
+      // ระบุเครื่องผลิตของใบ (ผู้ใช้ขอ 4 ธ.ค. 69) — เครื่องในทะเบียน ตัวเดียวกับที่ใช้แบ่งเครื่องลับ
+      set: 'ใบเลื่อย รหัส ' + (e.r.id || '—') + (sawMachineOf(e.r) ? ' · เครื่อง ' + sawMachineOf(e.r) : ''),
       colorLabel: [sawThickLabel(e.r), sawOdLabel(e.r)].filter(x => x && x !== '—').join(' · '),
       dot: null, cat: e.cat, unit: 'ใบ', // ไม่ใส่จุดสี — สีสุ่มจากรหัสไม่มีความหมาย
       done: 0, total: 1, remainAmt: 1, doing: e.cat === 'doing' ? 1 : 0,
@@ -7409,7 +7410,7 @@ function sawWorkingCardHtml() {
   const sawReg = (toolingData || {}).saw || [];
   const doneEntries = dashDonePiecesToday('saw').map(({ t, d, idx, entry }) => {
     const r = sawReg[idx] || { id: String(idx) };
-    return { grinder: sawGrinderNo(r.machine) || 1, set: 'ใบเลื่อย รหัส ' + (r.id || '—'),
+    return { grinder: sawGrinderNo(r.machine) || 1, set: 'ใบเลื่อย รหัส ' + (r.id || '—') + (sawMachineOf(r) ? ' · เครื่อง ' + sawMachineOf(r) : ''),
       colorLabel: [sawThickLabel(r), sawOdLabel(r)].filter(x => x && x !== '—').join(' · '),
       dot: null, cat: 'done', unit: 'ใบ', done: 1, total: 1, doing: 0, remainAmt: 0, lastEnd: String(entry.endTime || ''),
       firstDate: d, dayCount: 1, taskId: t.id, taskDate: d, workType: 'saw', badge: '✓ เสร็จ',
