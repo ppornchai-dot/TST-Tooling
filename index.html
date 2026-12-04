@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.2';
+const APP_BUILD = '2026-12-04.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -6940,7 +6940,25 @@ function subscribeProdEvents() {
   catchUpProdEvents();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUpProdEvents(); });
 }
+// ─── ใครเห็นป็อปอัพแจ้งเตือนประเภทไหน (ผู้ใช้ขอ 4 ธ.ค. 69) ─────────────────────────────
+// ช่างเห็นเฉพาะงานของตัวเอง: ใบเลื่อย → ช่างลับคมใบเลื่อย · Roll SQ → ช่างแต่ง Roll SQ · Roll → ช่าง CNC + ช่างขัด Roll
+// Admin / หัวหน้า ยังเห็นทุกประเภท (ดูภาพรวม) · Admin ที่กด "ดูเป็น" ช่าง = เห็นแบบช่างคนนั้น
+// ประเภทที่ไม่เห็นยังจำว่า "เห็นแล้ว" ตามเดิม (ไม่ค้างไว้เด้งทีหลัง) และงานอัตโนมัติที่ผูกกับเหตุการณ์ยังทำตามปกติ
+const NOTIFY_KIND_ROLES = { saw: ['saw'], sq: ['sq'], roll: ['cnc', 'polish'] };
+function notifyKindAllowed(kind) {
+  const role = typeof effectiveRole === 'function' ? effectiveRole() : null;
+  if (!role) return false;
+  if (role === 'admin' || role === 'lead') return true;
+  return (NOTIFY_KIND_ROLES[kind] || []).includes(role);
+}
+// สลับ "ดูเป็น" แล้ว ป็อปอัพที่ค้างบนจอของประเภทที่คนนั้นไม่เห็นต้องหายไปด้วย
+function prodPopupsApplyRole() {
+  document.querySelectorAll('#prod-change-popups > [data-kind]').forEach(el => {
+    if (!notifyKindAllowed(el.dataset.kind)) el.remove();
+  });
+}
 function showProdChangePopup(kind, events) {
+  if (!notifyKindAllowed(kind)) return;
   let box = document.getElementById('prod-change-popups');
   if (!box) {
     box = document.createElement('div');
@@ -6955,6 +6973,7 @@ function showProdChangePopup(kind, events) {
   const el = document.createElement('div');
   el.style.cssText = 'width:100%;background:var(--bg-panel);border:1px solid var(--border-light);border-left:5px solid '
     + (outs ? 'var(--red)' : 'var(--inuse)') + ';border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px 14px;cursor:pointer;';
+  el.dataset.kind = kind;
   el.title = 'กดเพื่อดูที่ Dashboard แท็บ' + name;
   el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
       <span style="font-size:18px;">🔔</span>
@@ -24222,6 +24241,7 @@ function checkSawInspectProblemPopups() {
   showSawProblemPopup(fresh);
 }
 function showSawProblemPopup(entries) {
+  if (!notifyKindAllowed('saw')) return;
   let box = document.getElementById('prod-change-popups');
   if (!box) {
     box = document.createElement('div');
@@ -24232,6 +24252,7 @@ function showSawProblemPopup(entries) {
   const el = document.createElement('div');
   el.style.cssText = 'width:100%;background:var(--bg-panel);border:1px solid var(--border-light);border-left:5px solid var(--amber);'
     + 'border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px 14px;cursor:pointer;';
+  el.dataset.kind = 'saw';
   el.title = 'กดเพื่อดูการ์ดใบเลื่อยมีปัญหาที่ Dashboard แท็บใบเลื่อย';
   el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
       <span style="font-size:18px;">⚠️</span>
@@ -27142,6 +27163,7 @@ function applyRoleUI() {
   if (!currentUser) return;
   const role = effectiveRole();
   applyDailyTechView(); // สลับมุมมอง (เช่น Admin กด "ดูเป็น" ช่าง) ต้องอัปเดตคอลัมน์ที่ซ่อนในตารางงานประจำวันตามไปด้วย
+  try { prodPopupsApplyRole(); } catch (e) { /* ป็อปอัพพังก็ไม่ให้กระทบการสลับมุมมอง */ }
 
   // ช่าง (CNC/ขัด Roll/ช่างเครื่อง) แก้แผนไม่ได้ ดูได้อย่างเดียว — เรียกหน้านี้ว่า "แผนงาน" ไม่ใช่ "วางแผน" ให้ตรงกับสิ่งที่ทำได้จริง
   const planLabel = isDailyTechRole() ? 'แผนงาน' : 'วางแผน';
