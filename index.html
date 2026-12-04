@@ -2567,7 +2567,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.3';
+const APP_BUILD = '2026-12-04.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4600,7 +4600,7 @@ function confirmStatusDone(target) {
 //
 // วางแผนให้ — ชุดสถานะ "รอแต่ง"/"รอขัด" ที่รอบนี้ยังไม่มีงานแต่ง/ขัดเลย:
 //   · ทุกชิ้นของชุดสีนั้น (ผู้ใช้เลือก: แต่งทั้งชุด แล้วหัวหน้าลบชิ้นที่ไม่ต้องแต่งออกเองในหน้าวางแผน · ขัดครบทั้งชุดอยู่แล้ว)
-//   · ต่อท้ายคิวของวันนี้ เริ่มไม่ก่อนตอนนี้ (planAutoTaskAtQueueEnd ตัวเดียวกับใบเลื่อย/SQ)
+//   · เริ่มที่เวลาถอด Roll ถ้าวันนั้นไม่มีงานอื่นเลยเวลานั้น ไม่งั้นต่อท้ายคิว (ดู rollAutoPlanAnchor · ผู้ใช้ขอ 4 ธ.ค. 69)
 //   · เวลาต่อชิ้นจากทะเบียน (เวลาแต่ง / เวลาขัด) — ชิ้นที่ไม่ได้กรอกใช้ค่ามากสุดของชิ้นอื่นในชุดสีเดียวกัน
 //   · รอบละครั้ง — จดรอบที่วางแล้วไว้ที่ชิ้นในทะเบียน (autoDressFor / autoPolishFor) ลบงานทิ้งเองแล้วไม่สร้างซ้ำ
 // เปลี่ยนสถานะให้ — งานของรอบนี้จบครบทุกชิ้นแล้ว: แต่งเสร็จ → รอขัด (แล้ววางแผนขัดต่อทันที) · ขัดเสร็จ → พร้อมใช้งาน
@@ -4641,6 +4641,40 @@ function rollAutoFlowWork() {
   });
   return { advance, plan };
 }
+// ─── เวลาถอด Roll (ผู้ใช้ขอ 4 ธ.ค. 69: วันนั้นไม่มีงานอื่น ให้เริ่มงานที่เวลาถอด Roll) ─────────────
+// ระบบผลิตไม่ได้ส่งเวลาถอด Roll มาเหมือนใบเลื่อย/Roll SQ — อนุมานจากยอดผลิต:
+//   วันที่ชุดสีนี้เดินงานล่าสุด (rollRunColor) → เวลาคีย์ล็อตสุดท้ายของ Size นั้นที่เครื่องที่เดิน = ผลิตเสร็จ ถอด Roll
+//   (เจอจริง 4 ธ.ค. 69: GS 3"x1-1/2" ล็อตสุดท้ายที่ P1 คีย์ 3 ธ.ค. 16:18 แล้ว P1 เปลี่ยนไปเดิน GI 3"x1-1/2")
+// ต้องดึงยอดผลิตของวันนั้นมาไว้ก่อน (loadFgRunningOn) — ยังไม่มีคืน null
+function rollRemovedAtFor(setName, colorKey) {
+  const day = lastRunDateForRollColor(setName, colorKey);
+  const c = day && fgRunningCache[day];
+  if (!c || !c.lastAtByKeyMc) return null;
+  const keys = [rollSetFgKey(setName), ...sharedFormingSources(setName)].filter(Boolean);
+  // รู้ว่าชุดสีนี้เดินเครื่องไหน (สองเครื่องเดินขนาดเดียวกันคนละสี) — ดูเฉพาะเครื่องนั้น
+  const runMc = rollRunColorMc[day] || {};
+  const mcs = Object.keys(runMc).filter(k => k.startsWith(setName + '|') && runMc[k] === colorKey).map(k => k.slice(setName.length + 1));
+  let best = '';
+  keys.forEach(k => Object.entries(c.lastAtByKeyMc[k] || {}).forEach(([mc, at]) => {
+    if (mcs.length && !mcs.includes(mc)) return;
+    if (at > best) best = at;
+  }));
+  return best || null;
+}
+// จุดเริ่มที่ส่งให้ planAutoTaskAtQueueEnd: เวลาถอด Roll แต่ไม่ก่อนต้นกะของวันทำงานนี้ (ถอดเมื่อวาน = เริ่มต้นกะวันนี้)
+//   คิวของวันนั้นมีงานเลยเวลาถอดไปแล้ว → ต่อท้ายคิว (กติกาเดิมของ planAutoTaskAtQueueEnd)
+//   งานขัดของชุดที่รอบนี้มีงานแต่ง → ขัดได้หลังแต่งเสร็จ ไม่ใช่ตอนถอด — ใช้ "ตอนนี้" ตามเดิม (สถานะเพิ่งเปลี่ยนเป็นรอขัด)
+//   ไม่รู้เวลาถอด (ดึงยอดผลิตไม่ได้) → ใช้ "ตอนนี้" ตามเดิม
+function rollAutoPlanAnchor(x) {
+  if (x.wt === 'polish' && rollRoundTasks(x.e.set, x.e.colorKey, 'cnc').length) return true;
+  const rem = rollRemovedAtFor(x.e.set, x.e.colorKey);
+  if (!rem) return true;
+  const day = parseISODate(dailyTodayIso());
+  const sm = /^(\d{1,2}):(\d{2})/.exec((SHIFTS.morning || {}).start || '08:00');
+  day.setHours(sm ? +sm[1] : 8, sm ? +sm[2] : 0, 0, 0);
+  return new Date(Math.max(Date.parse(rem), day.getTime())).toISOString();
+}
+let rollAutoFlowFgWait = false;
 const rollAutoFlowHasWork = () => { const w = rollAutoFlowWork(); return !!(w.advance.length || w.plan.length); };
 let rollAutoFlowTimer = null;
 function rollAutoFlowKick(delayMs) {
@@ -4653,6 +4687,19 @@ function rollAutoFlowNow() {
   if (!cloudSyncReady || !rollAutoFlowHasWork()) return;
   // เครื่องนี้มีของที่ผู้ใช้กดค้างรอเขียน/กำลังแก้ชนอยู่ — ไม่แย่งช่องทำซ้ำของผู้ใช้ รอแล้วค่อยลองใหม่
   if (cloudWriteInFlight || cloudWritePending || cloudReapply) { rollAutoFlowKick(3000); return; }
+  // ต้องรู้เวลาถอด Roll ก่อนวาง — ดึงยอดผลิตของวันที่ชุดนั้นเดินล่าสุด (วันละครั้ง แคชไว้) แล้วค่อยกลับมาทำ
+  if (rollAutoFlowFgWait) return;
+  const w0 = rollAutoFlowWork();
+  const advSets = w0.advance.filter(x => x.cfg.next === 'waitpolish').map(x => ({ set: x.e.set, colorKey: x.e.colorKey }));
+  const needDays = [...new Set(w0.plan.map(x => ({ set: x.e.set, colorKey: x.e.colorKey })).concat(advSets)
+    .map(x => lastRunDateForRollColor(x.set, x.colorKey)).filter(Boolean))]
+    .filter(d => !(fgRunningCache[d] && fgRunningCache[d].lastAtByKeyMc));
+  if (needDays.length && typeof loadFgRunningOn === 'function') {
+    rollAutoFlowFgWait = true;
+    Promise.all(needDays.map(d => loadFgRunningOn(d, 1).catch(() => null)))
+      .finally(() => { rollAutoFlowFgWait = false; rollAutoFlowNow(); });
+    return;
+  }
   withCloudRetry(() => {
     // คิดใหม่บนข้อมูลล่าสุดทุกครั้ง (รอบทำซ้ำหลังชนกับเครื่องอื่น อาจมีคนทำไปแล้ว)
     let w = rollAutoFlowWork();
@@ -4674,8 +4721,9 @@ function rollAutoFlowNow() {
         const reg = x.rolls.map(r => parseFloat(r[x.cfg.field]) || 0);
         const known = reg.filter(v => v > 0);
         const fill = known.length ? Math.max(...known) : 0;
+        // เริ่มที่เวลาถอด Roll (วันนั้นไม่มีงานอื่น) · มีงานเลยเวลานั้นอยู่แล้ว = ต่อท้ายคิว
         const at = fill ? planAutoTaskAtQueueEnd(x.wt, x.e.set, ids, x.rolls, reg.map(v => v > 0 ? v : fill),
-          reg.some(v => !(v > 0)), true, x.e.colorKey) : null;
+          reg.some(v => !(v > 0)), rollAutoPlanAnchor(x), x.e.colorKey) : null;
         x.rolls.forEach(r => { r[x.cfg.mark] = x.token; });   // จดไว้แม้วางไม่ได้ — ไม่ต้องลองซ้ำทุกครั้งที่วาดหน้า
         if (at) made.push({ e: x.e, wt: x.wt, verb: x.cfg.verb, n: ids.length, ...at });
       });
@@ -18374,6 +18422,8 @@ async function loadFgRunningOn(dateIso, maxAgeMs) {
     // จำเป็นเมื่อเครื่องสองเครื่องเดินขนาดเดียวกันคนละชุดสี — น้ำหนักต้องแยกลงคนละชุด
     // ข้อมูลดิบมี machine_id รายแถวอยู่แล้ว เดิมแค่รวมทิ้งไปตอนบวกเข้า kgByKey
     const kgByKey = {}, kgByKeyMc = {}, machinesByKey = {}, latestByMachine = {};
+    // lastAtByKeyMc = เวลาคีย์ล็อตสุดท้ายของขนาดนั้นที่เครื่องนั้น (ISO UTC) — ใช้อนุมานเวลาถอด Roll (ดู rollRemovedAtFor)
+    const lastAtByKeyMc = {};
     // ขอวันเดียวเป็นกรณีที่ API ไม่เติม production_date ให้บ่อยที่สุด — เติมก่อนคิด
     const dayRows = json.rows || [];
     await fgBackfillMissingDates(dayRows);
@@ -18399,12 +18449,17 @@ async function loadFgRunningOn(dateIso, maxAgeMs) {
         const at = String(r.keyed_at || '');
         const cur = latestByMachine[r.machine_id];
         if (!cur || at > cur.at) latestByMachine[r.machine_id] = { fgKey: key, at };
+        const t = Date.parse(at);
+        if (isFinite(t)) {
+          const iso = new Date(t).toISOString(), m = (lastAtByKeyMc[key] = lastAtByKeyMc[key] || {});
+          if (!m[r.machine_id] || iso > m[r.machine_id]) m[r.machine_id] = iso;
+        }
       }
     });
     Object.values(machinesByKey).forEach(list => list.sort());
-    fgRunningCache[dateIso] = { kgByKey, kgByKeyMc, machinesByKey, latestByMachine, at: Date.now() };
+    fgRunningCache[dateIso] = { kgByKey, kgByKeyMc, machinesByKey, latestByMachine, lastAtByKeyMc, at: Date.now() };
   } catch (e) {
-    fgRunningCache[dateIso] = { kgByKey: {}, kgByKeyMc: {}, machinesByKey: {}, latestByMachine: {}, error: e.message, at: Date.now() };
+    fgRunningCache[dateIso] = { kgByKey: {}, kgByKeyMc: {}, machinesByKey: {}, latestByMachine: {}, lastAtByKeyMc: {}, error: e.message, at: Date.now() };
   }
   return fgRunningCache[dateIso];
 }
