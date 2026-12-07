@@ -2590,7 +2590,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-04.11';
+const APP_BUILD = '2026-12-07.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4809,8 +4809,11 @@ function showRollAutoFlowNotice(moved, made) {
 // ─── DASHBOARD: เลือกชุด Roll ที่กำลังใช้งาน ได้จากหน้านี้เลย ───────────────────
 // อัปเดต rollColorStatus / rollColorActiveMachine ชุดเดียวกับหน้าทะเบียน Tooling — ไม่ได้เก็บซ้อนอีกที่
 // ใช้โอเวอร์เลย์ของตัวเอง ไม่ใช้ #modal-overlay ร่วมกับฟอร์มทะเบียน เพราะโมดัลนั้นผูกกับ MODAL_FORMS/saveModal อยู่
+// เปิดขึ้นมาเพราะยังมีรายการ "Production Block เปลี่ยน Size" รอเลือกอยู่ไหม — ใช้ปิดให้เองเมื่อเครื่องอื่นเลือกครบแล้ว
+let inUsePickerForPrompt = false;
 function openInUseRollPicker() {
   if (!canEditPlan()) return;
+  inUsePickerForPrompt = rollSizeChangeQueue.some(e => !sizeChangeEntryResolved(e));
   let ov = document.getElementById('inuse-picker-overlay');
   if (!ov) {
     ov = document.createElement('div');
@@ -27569,8 +27572,31 @@ renderDailyTasks(); // ต้องเรียกหลัง initAuth() เส
 // ─── CLOUD SYNC (Supabase) ───────────────────────────────────────────────────
 // ทำงานเสริมหลังบูตแอปด้วย localStorage ตามปกติแล้วเท่านั้น (ไม่แก้ลำดับโหลดหน้าเดิม) เพื่อให้ทุกเครื่อง/บัญชีเห็นข้อมูลชุดเดียวกัน
 // ถ้าออฟไลน์หรือ Supabase ใช้งานไม่ได้ แอปยังทำงานได้ปกติด้วยข้อมูล localStorage ในเครื่องนี้
+// มีคนเลือกชุด Roll ครบแล้วจากเครื่องอื่น — หน้าต่าง "เลือกชุด Roll ที่กำลังใช้งาน" ที่เด้งค้างบนจอนี้ปิดให้เอง
+// ปิดเฉพาะที่เปิดขึ้นมาเพราะมีรายการรอเลือก (คนที่กดปุ่มแก้ชุดที่ใช้งานเองยังเปิดค้างไว้ตามเดิม)
+// และไม่ปิดถ้าจอนี้กำลังถามสถานะชุดที่ถูกปลดอยู่ (เป็นการเลือกที่ยังไม่บันทึกของคนบนจอนี้)
+function autoCloseResolvedSizePrompt() {
+  const ov = document.getElementById('inuse-picker-overlay');
+  if (!ov || !ov.classList.contains('open') || !inUsePickerForPrompt) return;
+  const rel = document.getElementById('released-status-overlay');
+  if (rel && rel.classList.contains('open')) return;
+  if (rollSizeChangeQueue.some(e => !sizeChangeEntryResolved(e))) return;
+  inUsePickerForPrompt = false;
+  closeInUseRollPicker();
+  showPlainToast('มีคนเลือกชุด Roll ที่กำลังใช้งานครบแล้ว — ปิดหน้าต่างให้อัตโนมัติ');
+}
+function showPlainToast(msg) {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9500;max-width:calc(100vw - 32px);'
+    + 'background:var(--bg-panel);color:var(--text-1);border:1px solid var(--border-light);border-left:5px solid var(--inuse);'
+    + 'border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:10px 16px;font-size:13px;font-weight:700;';
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 5000);
+}
 function refreshAfterCloudUpdate() {
   try { checkSawInspectProblemPopups(); } catch (e) { /* ป็อปอัพแจ้งเตือนพังก็ไม่ให้กระทบการวาดหน้า */ }
+  try { autoCloseResolvedSizePrompt(); } catch (e) { /* ปิดไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
   renderTeamGrid();
   renderProdBlock();
   showPage(currentPage);
