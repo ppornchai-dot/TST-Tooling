@@ -2590,7 +2590,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-08.2';
+const APP_BUILD = '2026-12-08.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -24620,6 +24620,89 @@ function showSawProblemPopup(entries) {
   });
   box.appendChild(el);
 }
+// คีย์ผลตรวจของชิ้นใบเลื่อยในหน้าประวัติ — ชิ้นที่ถูกแบ่งข้ามหลายใบงาน ผลตรวจอาจบันทึกไว้ที่ใบไหนก็ได้ในสาย
+function sawInspectKeysForPiece(taskId, rollIdx) {
+  let ids = [taskId];
+  try { ids = pieceChainIdsFor(taskId, rollIdx); } catch (e) { ids = [taskId]; }
+  if (!ids.includes(taskId)) ids.unshift(taskId);
+  const pick = stage => {
+    const id = [taskId, ...ids.filter(x => x !== taskId)].find(x => sawInspectionFor(x, rollIdx, stage));
+    return id ? sawInspectKey(id, rollIdx) : null;
+  };
+  const before = pick('before'), after = pick('after');
+  return { before, after, piece: String(rollIdx) };
+}
+// ป้ายในหน้าประวัติ: ตรวจแล้ว = กดดูผลได้ (เขียวผ่านครบ / แดงมีข้อไม่ผ่าน) · ยังไม่ตรวจ = ป้ายจาง
+function sawInspectHistHtml(r) {
+  const k = r && r.sawInsp;
+  if (!k) return '';
+  const chip = stage => {
+    const meta = SAW_INSPECT_STAGES[stage];
+    const rec = k[stage] ? ((sawInspections || {})[k[stage]] || {})[stage] : null;
+    if (!rec) return `<span style="display:inline-block;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:6px;
+      color:var(--text-3);border:1px dashed var(--border);white-space:nowrap;" title="ยังไม่ได้บันทึกผล${escapeHtmlAttr(meta.label)}">${escapeHtmlAttr(meta.label)}: ยังไม่ตรวจ</span>`;
+    const fails = meta.items.filter(it => (rec.items || {})[it.k] === 'ng').length;
+    const c = fails ? 'var(--red)' : 'var(--green)';
+    return `<button type="button" onclick="${jsCallAttr('openSawInspectView', k.before || '', k.after || '', stage)}"
+      title="กดเพื่อดูผล${escapeHtmlAttr(meta.label)}"
+      style="font-size:10.5px;font-weight:800;padding:1px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;
+        color:#fff;background:${c};border:1px solid ${c};">${fails ? '✗' : '✓'} ${escapeHtmlAttr(meta.label)}${fails ? ' (' + fails + ')' : ''}</button>`;
+  };
+  return `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">${chip('before')}${chip('after')}</div>`;
+}
+// หน้าต่างดูผลตรวจ (อ่านอย่างเดียว) — แสดงทั้งก่อนลับและหลังลับ ขั้นที่กดอยู่บนสุด
+function openSawInspectView(keyBefore, keyAfter, first) {
+  const keys = { before: keyBefore, after: keyAfter };
+  const order = first === 'after' ? ['after', 'before'] : ['before', 'after'];
+  let sawId = '';
+  const block = stage => {
+    const meta = SAW_INSPECT_STAGES[stage];
+    const rec = keys[stage] ? ((sawInspections || {})[keys[stage]] || {})[stage] : null;
+    if (!rec) return `<div style="padding:10px 0;border-top:1px solid var(--border-light);">
+      <b style="font-size:15px;color:var(--text-1);">${escapeHtmlAttr(meta.label)}</b>
+      <div class="muted" style="font-size:13px;margin-top:4px;">ยังไม่ได้บันทึกผลตรวจ</div></div>`;
+    if (rec.sawId) sawId = rec.sawId;
+    const rows = meta.items.map(it => {
+      const ng = (rec.items || {})[it.k] === 'ng';
+      const v = (rec.values || {})[it.k];
+      const val = it.num ? (v ? v + (it.unit ? ' ' + it.unit : '') : '—') : '';
+      const res = it.num && it.max == null ? '' : (ng ? '✗ ไม่ผ่าน' : '✓ ผ่าน');
+      return `<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px dashed var(--border-light);font-size:14px;">
+        <span style="flex:1;color:var(--text-2);">${escapeHtmlAttr(it.label)}${it.max != null ? ` <span class="muted" style="font-size:11.5px;">(เกณฑ์ ≤ ${escapeHtmlAttr(String(it.max))} ${escapeHtmlAttr(it.unit || '')})</span>` : ''}</span>
+        ${val ? `<b style="color:var(--text-1);">${escapeHtmlAttr(val)}</b>` : ''}
+        ${res ? `<b style="min-width:70px;text-align:right;color:${ng ? 'var(--red)' : 'var(--green)'};">${res}</b>` : ''}
+      </div>`;
+    }).join('');
+    return `<div style="padding:10px 0;border-top:1px solid var(--border-light);">
+      <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px;">
+        <b style="font-size:15px;color:var(--text-1);flex:1;">${escapeHtmlAttr(meta.label)}</b>
+        <span class="muted" style="font-size:12px;">${escapeHtmlAttr((rec.date ? fmtDateThaiShort(parseISODate(rec.date)) + ' ' : '') + (rec.time || ''))}${rec.by && rec.by !== '—' ? ' · ' + escapeHtmlAttr(rec.by) : ''}</span>
+      </div>
+      ${rows}
+      ${rec.note ? `<div style="font-size:13px;color:var(--text-2);margin-top:6px;">หมายเหตุ: ${escapeHtmlAttr(rec.note)}</div>` : ''}
+    </div>`;
+  };
+  const body = order.map(block).join('');
+  let box = document.getElementById('saw-inspect-view');
+  if (box) box.remove();
+  box = document.createElement('div');
+  box.id = 'saw-inspect-view';
+  box.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;';
+  box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-close]')) box.remove(); });
+  box.innerHTML = `<div style="width:min(460px,100%);max-height:calc(100vh - 32px);overflow-y:auto;background:var(--bg-panel);
+      border-radius:14px;box-shadow:0 18px 48px rgba(0,0,0,.3);padding:18px 18px 14px;">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+      <b style="font-size:17px;color:var(--text-1);flex:1;">🔍 ผลตรวจใบเลื่อย</b>
+      <button type="button" data-close style="border:none;background:none;font-size:22px;line-height:1;color:var(--text-3);cursor:pointer;">×</button>
+    </div>
+    <div style="font-size:13px;color:var(--text-2);margin-bottom:10px;">ใบเลื่อย รหัส <b>${escapeHtmlAttr(sawId || '—')}</b></div>
+    ${body}
+    <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+      <button type="button" class="btn btn-ghost" data-close>ปิด</button>
+    </div>
+  </div>`;
+  document.body.appendChild(box);
+}
 let sawInspectDraft = null;
 function openSawInspect(taskId, rollIdx, stage, workerId) {
   if (!canActOnDailyItem(workerId)) return;
@@ -25616,6 +25699,8 @@ function collectHistoryRecords() {
           detail: (roll ? roll.name : 'ชิ้นที่ ' + (idxNum + 1)) + (seq >= 0 && order.length ? ` (ชิ้นที่ ${seq + 1}/${order.length})` : ''),
           // ลับคมใบเลื่อย: ความหนาใบ (ตามทะเบียน) ไว้แสดงข้างรหัส (ผู้ใช้ขอ 1 ธ.ค. 69)
           sawThick: t.workType === 'saw' && roll ? sawThickLabel(roll) || null : null,
+          // ผลตรวจใบเลื่อยก่อนลับ/หลังลับ — ไว้กดดูจากหน้าประวัติ (ผู้ใช้ขอ 8 ธ.ค. 69)
+          sawInsp: t.workType === 'saw' ? sawInspectKeysForPiece(taskId, rollIdx) : null,
           measuredSize: entry.measuredSize || null,
           // เก็บไว้ให้หน้าประวัติเทียบ OD มาตรฐานกับขนาดที่วัดได้ (ดู odCompareHtml)
           registryDiameter: entry.registryDiameter || null,
@@ -25820,7 +25905,7 @@ function openHistoryCalDetail(iso, typeKey, setName, colorKey, grinder) {
     const actColor = ratio == null ? 'var(--text-2)' : (ratio > 1.2 ? 'var(--amber)' : (ratio < 0.8 ? 'var(--green)' : 'var(--text-2)'));
     return `<tr>
       <td style="font-weight:700;color:var(--text-1);">${escapeHtmlAttr(r.detail)}${r.sawThick ? ` <span style="font-size:11px;font-weight:800;padding:0 7px;border-radius:99px;white-space:nowrap;
-        background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${
+        background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${sawInspectHistHtml(r)}${
         multiWo ? `<div class="muted" style="font-size:10.5px;font-weight:400;margin-top:2px;">${escapeHtmlAttr(r.wo)}</div>` : ''}</td>
       <td><span class="chip ${r.resultChip || 'chip-green'}">${escapeHtmlAttr(r.result)}</span>${
         r.resultNote ? `<div class="muted" style="font-size:10.5px;font-weight:400;margin-top:3px;line-height:1.4;">${escapeHtmlAttr(r.resultNote)}</div>` : ''}</td>
@@ -26114,7 +26199,7 @@ function renderHistory() {
       <td>${escapeHtmlAttr(r.typeLabel)}</td>
       <td>${escapeHtmlAttr(r.tooling)}</td>
       <td>${escapeHtmlAttr(r.detail)}${r.sawThick ? ` <span style="font-size:11px;font-weight:800;padding:0 7px;border-radius:99px;white-space:nowrap;
-        background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${r.measuredSize ? odCompareHtml(r.measuredSize, r.registryDiameter, r.rollSetName, r.odStandard) : ''}</td>
+        background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${sawInspectHistHtml(r)}${r.measuredSize ? odCompareHtml(r.measuredSize, r.registryDiameter, r.rollSetName, r.odStandard) : ''}</td>
       <td class="muted">${escapeHtmlAttr(r.who)}</td>
       <td class="muted">${r.hours != null ? `<div style="white-space:nowrap;"><span style="color:var(--text-3);font-weight:600;font-size:10.5px;">Standard</span> ` + r.hours + ' ชม.' + (r.minutes != null ? ' (' + Math.round(r.minutes).toLocaleString() + ' นาที)' : '') + '</div>' : '—'}${(r.startTime || r.endTime) ? `<div style="font-size:11px;white-space:nowrap;"><span style="color:var(--text-3);font-weight:600;font-size:10.5px;">ทำจริง</span> ${escapeHtmlAttr(r.startTime || '—')} – ${escapeHtmlAttr(r.endTime || '—')}${(() => { const mm = actualMinutesBetween(r.startTime, r.endTime); return mm == null ? '' : ` <span style="color:var(--text-2);font-weight:700;">(${mm.toLocaleString()} นาที)</span>`; })()}</div>` : ''}</td>
       <td><span class="chip ${r.resultChip || 'chip-green'}"${r.resultNote ? ` title="${escapeHtmlAttr(r.resultNote)}"` : ''}>${escapeHtmlAttr(r.result)}</span>${
