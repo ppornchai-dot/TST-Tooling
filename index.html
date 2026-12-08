@@ -2590,7 +2590,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-08.1';
+const APP_BUILD = '2026-12-08.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8702,7 +8702,8 @@ function renderToolingLife() {
           'ชุดที่ยังมีลูกไม่ได้วัด OD ปัจจุบัน')}
         ${lifeKpiCard('green', 'ปกติ (> ' + SQ_OD_WARN_MM + ' mm)', sOk.length.toLocaleString(), '',
           'วัดครบ และเหลือมากกว่า ' + SQ_OD_WARN_MM + ' mm ก่อนถึง OD หมดอายุ')}
-        ${lifeKpiCard('blue', 'ยังไม่กำหนดเกณฑ์', cnt('nospec').toLocaleString(), '',
+        ${lifeKpiCard('blue', 'ยังไม่กำหนดเกณฑ์', cnt('nospec').toLocaleString(),
+          cnt('nospec') <= 5 ? setLines(rows.filter(r => r.state === 'nospec'), () => 'ยังไม่กรอก') : '',
           'ยังไม่ได้กรอก OD หมดอายุในทะเบียน Roll SQ จึงคิดอายุไม่ได้')}
       </div>
       <div class="card table-wrap table-wrap-sticky">
@@ -20348,7 +20349,8 @@ function renderRollOdLifeKpis() {
       'Ø ปัจจุบันเหลืออีกไม่เกิน ' + rollOdWarnMm() + ' mm ถึง Ø หมดอายุ — เตรียมลูกใหม่')
     + lifeKpiCard('green', 'ปกติ (> ' + rollOdWarnMm() + ' mm)', ok.length, '',
       'เหลือมากกว่า ' + rollOdWarnMm() + ' mm ก่อนถึง Ø หมดอายุ')
-    + lifeKpiCard('blue', 'ยังไม่กำหนดเกณฑ์', nospec.length, '',
+    + lifeKpiCard('blue', 'ยังไม่กำหนดเกณฑ์', nospec.length,
+      nospec.length <= 5 ? lines(nospec, g => !g.withSpec ? 'ยังไม่กรอก' : 'ไม่มี Ø ปัจจุบัน') : '',
       'ยังไม่ได้กรอก Ø หมดอายุ (รายลูกในทะเบียน Tooling หรือ OD เล็กสุดของทั้งชุดในเกณฑ์อายุ Roll)');
 }
 
