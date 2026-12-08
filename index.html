@@ -2590,7 +2590,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-07.1';
+const APP_BUILD = '2026-12-08.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -23902,9 +23902,54 @@ try { helpPolishOn = localStorage.getItem(HELP_POLISH_KEY) === "1"; } catch (e) 
 function helpPolishActive() {
   return helpPolishOn && effectiveRole() === 'cnc';
 }
+// เข้าไปช่วยขัด Roll ได้แค่ "กะที่กดเข้าไป" — ครบกะ/ครบวันแล้วกลับมาหน้างาน CNC เอง (ผู้ใช้ขอ 8 ธ.ค. 69)
+// กะของหน้างาน (รวม OT แล้ว): กะเช้า 08:01–20:00 · กะดึก 20:01–08:00 ของวันถัดไป (นับเป็นของวันที่เริ่มกะ)
+const HELP_POLISH_SLOT_KEY = 'tst-tooling-help-polish-slot';
+function helpPolishShiftSlot(now) {
+  const d = now || new Date();
+  const min = d.getHours() * 60 + d.getMinutes();
+  const today = toISODate(d);
+  if (min > 8 * 60 && min <= 20 * 60) return today + '|morning';
+  return (min <= 8 * 60 ? addDaysIso(today, -1) : today) + '|night';
+}
+function setHelpPolishOn(on) {
+  helpPolishOn = !!on;
+  try {
+    localStorage.setItem(HELP_POLISH_KEY, helpPolishOn ? "1" : "0");
+    if (helpPolishOn) localStorage.setItem(HELP_POLISH_SLOT_KEY, helpPolishShiftSlot());
+    else localStorage.removeItem(HELP_POLISH_SLOT_KEY);
+  } catch (e) {}
+}
+// เลยกะที่กดเข้าไปแล้ว → ปิดเอง คืน true ถ้าเพิ่งปิด
+function helpPolishExpireIfDue() {
+  if (!helpPolishOn) return false;
+  let slot = null;
+  try { slot = localStorage.getItem(HELP_POLISH_SLOT_KEY); } catch (e) {}
+  const cur = helpPolishShiftSlot();
+  if (!slot) {   // เปิดไว้ก่อนมีระบบนี้ — นับว่าเข้าไปในกะนี้
+    try { localStorage.setItem(HELP_POLISH_SLOT_KEY, cur); } catch (e) {}
+    return false;
+  }
+  if (slot === cur) return false;
+  setHelpPolishOn(false);
+  return true;
+}
+function helpPolishExpireCheck() {
+  if (!helpPolishExpireIfDue()) return;
+  try { refreshHelpPolishBtn(); } catch (e) {}
+  if (document.getElementById('tbody-daily')) { try { renderDailyTasks(); } catch (e) {} }
+  try { renderCurrentPlanView(); } catch (e) {}
+  if (document.getElementById('tbody-history')) { try { renderHistory(); } catch (e) {} }
+  if (effectiveRole() === 'cnc') {
+    try { showPlainToast('ครบกะแล้ว — กลับมาหน้างานแต่ง Roll (CNC) ให้อัตโนมัติ'); } catch (e) {}
+  }
+}
+// เปิดแอปใหม่หลังเลยกะแล้ว: ปิดตั้งแต่ก่อนวาดหน้าแรก (ไม่ต้องแจ้ง) · เปิดค้างไว้: เช็กทุกนาที และตอนกลับมาที่แท็บ
+helpPolishExpireIfDue();
+setInterval(helpPolishExpireCheck, 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) helpPolishExpireCheck(); });
 function toggleHelpPolish() {
-  helpPolishOn = !helpPolishOn;
-  try { localStorage.setItem(HELP_POLISH_KEY, helpPolishOn ? "1" : "0"); } catch (e) {}
+  setHelpPolishOn(!helpPolishOn);
   refreshHelpPolishBtn();
   // หน้าที่เนื้อหาขึ้นกับประเภทงานที่เห็นได้ ต้องวาดใหม่ ไม่ใช่แค่หน้าที่เปิดอยู่
   if (document.getElementById('tbody-daily')) renderDailyTasks();
@@ -23937,7 +23982,7 @@ function refreshHelpPolishBtn() {
     b.innerHTML = '<span style="font-size:20px;">✓</span> อยู่ฝั่งงานขัด Roll — กดกลับไปแต่ง Roll';
     b.style.background = 'var(--purple)';
     b.style.color = '#fff';
-    b.title = 'กำลังดูคิวงานขัด Roll — กดเพื่อกลับไปดูงานแต่ง Roll (CNC) ของตัวเอง';
+    b.title = 'กำลังดูคิวงานขัด Roll — กดเพื่อกลับไปดูงานแต่ง Roll (CNC) ของตัวเอง · ครบกะแล้วจะกลับหน้างาน CNC ให้เอง';
   } else {
     b.innerHTML = '<span style="font-size:20px;">✦</span> เข้าไปทำงานขัด Roll';
     b.style.background = 'var(--purple)';
