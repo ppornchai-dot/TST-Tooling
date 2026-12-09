@@ -2602,7 +2602,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.5';
+const APP_BUILD = '2026-12-09.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -9531,8 +9531,9 @@ function sawReadyListHtml(list, opts) {
 }
 // แบ่งใบในคอลัมน์เครื่องเป็นกลุ่มตามความหนา (บางไปหนา) — หัวกลุ่มแบบเดียวกับกลุ่ม Size ของการ์ด Roll SQ (ผู้ใช้ขอ 24 พ.ย. 69)
 // ในกลุ่มคงลำดับเดิม (ตามรหัส) · ใบที่ไม่ได้กรอกความหนาอยู่กลุ่ม "ไม่ระบุความหนา" ท้ายสุด · ป้ายหนาบนการ์ดยังแสดงต่อจาก OD (ผู้ใช้ขอ 24 พ.ย. 69)
-function sawThickGroupsHtml(col, cardHtml) {
-  // คีย์กลุ่มเป็นตัวเลข — "4" กับ "4.0" ในทะเบียนอยู่กลุ่มเดียวกัน
+// คืน [[ความหนา (สตริงตัวเลข หรือ '' = ไม่ระบุ), รายการ], ...] เรียงบางไปหนา · ในกลุ่มคงลำดับเดิม
+// คีย์กลุ่มเป็นตัวเลข — "4" กับ "4.0" ในทะเบียนอยู่กลุ่มเดียวกัน
+function sawGroupByThick(col) {
   const num = t => { const n = parseFloat(String(t).replace(/[^0-9.]/g, '')); return Number.isFinite(n) ? n : Infinity; };
   const groups = new Map();
   col.forEach(it => {
@@ -9541,7 +9542,10 @@ function sawThickGroupsHtml(col, cardHtml) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(it);
   });
-  return [...groups.entries()].sort((a, b) => num(a[0]) - num(b[0]))
+  return [...groups.entries()].sort((a, b) => num(a[0]) - num(b[0]));
+}
+function sawThickGroupsHtml(col, cardHtml) {
+  return sawGroupByThick(col)
     // กรอบรอบแต่ละกลุ่มความหนา ให้เห็นชัดว่ากลุ่มไหนจบตรงไหน (ผู้ใช้ขอ 24 พ.ย. 69)
     .map(([t, list]) => `<div style="border:1.5px solid var(--border);border-radius:10px;padding:2px 8px 2px;margin:10px 0;background:var(--bg-surface);">
       <div style="display:flex;align-items:center;gap:8px;margin:8px 2px 6px;">
@@ -23399,7 +23403,7 @@ function renderSawMachineList() {
     // ขยายเฉพาะเครื่องที่เลือก — เครื่องอื่น (และตอนดูทุกเครื่อง) ย่อไว้แค่หัวข้อ
     // กดเครื่องเดิมซ้ำ = ยกเลิกการเลือก → รายการย่อปิดลง ไม่งั้นรายการยาว 50 กว่าใบ หาเครื่องที่ต้องการยาก
     if (!active) return header;
-    return header + blades.map(r => {
+    const bladeRow = r => {
       const idx = data.indexOf(r);
       const on = selectedSawBlade === r;
       const st = sawEffectiveStatus(r).status;
@@ -23417,7 +23421,13 @@ function renderSawMachineList() {
         <span style="flex-shrink:0;transform:scale(.9);transform-origin:right center;${canEditPlan() ? 'cursor:pointer;' : ''}"
           ${canEditPlan() ? `onclick="openSawStatusMenu(event, ${idx})" title="กดเพื่อเปลี่ยนสถานะ"` : ''}>${statusChip(st)}${canEditPlan() ? '<span style="font-size:9px;color:var(--text-3);margin-left:2px;">▾</span>' : ''}</span>
       </div>`;
-    }).join('') + sawAddBtnHtml(mc);
+    };
+    return header + sawGroupByThick(blades).map(([t, list]) => `
+      <div style="display:flex;align-items:center;gap:8px;margin:9px 2px 4px;">
+        <b style="font-size:12.5px;font-weight:800;color:var(--text-1);white-space:nowrap;">${escapeHtmlAttr(t ? 'หนา ' + t + ' mm' : 'ไม่ระบุความหนา')}</b>
+        <span style="flex:1;height:1px;background:var(--border-light);"></span>
+        <span style="font-size:11.5px;font-weight:700;color:var(--text-3);white-space:nowrap;">${list.length} ใบ</span>
+      </div>` + list.map(bladeRow).join('')).join('') + sawAddBtnHtml(mc);
   }).join('');   // ไม่ได้เปิดเครื่องไหน = ไม่มีปุ่มเพิ่ม (ผู้ใช้ขอเอาออก — เพิ่มจากท้ายรายการของเครื่องที่เปิดเท่านั้น)
 }
 function sawAddBtnHtml(mc) {
