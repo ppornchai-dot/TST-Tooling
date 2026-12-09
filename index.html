@@ -2602,7 +2602,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.3';
+const APP_BUILD = '2026-12-09.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -9084,7 +9084,9 @@ function dashSqOdLifeCardHtml(sets, unmeasured) {
           <span>/ หมดอายุ ${escapeHtmlAttr(minTxt)}${left ? ' · <b style="color:' + color + ';">' + escapeHtmlAttr(left) + '</b>' : ''}</span>
           ${x.hit ? `<span>· ถึงอายุ ${x.hit}/${x.st.length} ลูก</span>` : ''}
         </span>
+        ${sqSetNoteLineHtml(key)}
       </span>
+      ${sqSetNoteBtnHtml(key)}
       <span style="flex:0 0 auto;font-size:11px;font-weight:800;white-space:nowrap;padding:2px 8px;border-radius:99px;
         background:${stm.bg};color:${stm.color};box-shadow:inset 0 0 0 1px ${stm.color};"
         title="${escapeHtmlAttr('สถานะตอนนี้: ' + stm.label)}">${escapeHtmlAttr(stm.short)}</span>
@@ -9116,6 +9118,98 @@ function dashSqOdLifeCardHtml(sets, unmeasured) {
             nUnm ? ` · ยังไม่ได้วัด OD อีก ${nUnm.toLocaleString()} ลูก` : ''}</div>`}
       </div>
     </div>`;
+}
+// ─── บันทึกย่อของชุด Roll SQ (การ์ด OD ใกล้หมด / ถึงอายุแล้ว) ───────────────────
+function sqSetNoteOf(key) {
+  const n = sqSetNote[key];
+  if (!n) return null;
+  const o = typeof n === 'string' ? { text: n } : n;
+  const text = String(o.text || '').trim();
+  return text ? { ...o, text } : null;
+}
+// สีตามเนื้อความ: ยังไม่สั่ง = แดง · สั่งทำแล้ว = เขียว · อื่นๆ = เหลือง
+function sqSetNoteTone(text) {
+  const t = String(text || '');
+  if (/ยังไม่สั่ง/.test(t)) return 'var(--red)';
+  if (/สั่งทำ|สั่งแล้ว|ได้ของ|มาแล้ว/.test(t)) return 'var(--green)';
+  return 'var(--amber)';
+}
+function sqSetNoteLineHtml(key) {
+  const n = sqSetNoteOf(key);
+  if (!n) return '';
+  const when = n.at ? new Date(n.at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }) : '';
+  const meta = [when, n.by].filter(Boolean).join(' · ');
+  return `<span style="display:block;margin-top:4px;font-size:12px;font-weight:700;color:${sqSetNoteTone(n.text)};
+      overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
+    title="${escapeHtmlAttr('Note: ' + n.text + (meta ? ' (' + meta + ')' : ''))}">📝 ${escapeHtmlAttr(n.text)}${
+      meta ? `<span style="font-weight:400;color:var(--text-3);font-size:11px;"> · ${escapeHtmlAttr(meta)}</span>` : ''}</span>`;
+}
+function sqSetNoteBtnHtml(key) {
+  if (!canEditPlan()) return '';
+  const n = sqSetNoteOf(key);
+  const c = n ? sqSetNoteTone(n.text) : 'var(--text-3)';
+  // stopPropagation — ปุ่มอยู่ในแถวที่กดแล้วไปหน้าทะเบียน
+  return `<button class="btn btn-ghost btn-sm" style="flex:0 0 auto;padding:3px 9px;font-size:11px;font-weight:${n ? 800 : 600};
+      color:${c};border-color:${n ? c : 'var(--border)'};background:var(--bg-card);"
+    onclick="event.stopPropagation();${jsCallAttr('editSqSetNote', key)}"
+    title="${escapeHtmlAttr(n ? 'Note: ' + n.text + ' — กดเพื่อแก้ไข' : 'ใส่ Note ของชุดนี้ เช่น สั่งทำใหม่แล้ว / ยังไม่สั่งทำ')}">📝 Note</button>`;
+}
+function editSqSetNote(key) {
+  if (!canEditPlan()) return;
+  const head = (toolingData.sq || []).find(r => sqSetKey(r) === key);
+  const label = head ? sqSetFullLabel(head) : key;
+  const cur = sqSetNoteOf(key);
+  const overlay = document.createElement('div');
+  overlay.id = 'sq-note-overlay';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(10,20,30,.45);z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;';
+  const quick = ['สั่งทำใหม่แล้ว', 'ยังไม่สั่งทำ'];
+  overlay.innerHTML = `
+    <div style="background:var(--bg-surface);border:1px solid var(--border);border-radius:12px;padding:18px;width:100%;max-width:440px;box-shadow:0 12px 40px rgba(0,0,0,.25);">
+      <div style="font-size:15px;font-weight:800;color:var(--text-1);">📝 Note ของชุด</div>
+      <div style="font-size:12.5px;color:var(--text-2);margin:3px 0 12px;">${escapeHtmlAttr(label)}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        ${quick.map(q => `<button type="button" class="btn btn-ghost btn-sm" data-sqn-quick="${escapeHtmlAttr(q)}"
+          style="font-weight:700;color:${sqSetNoteTone(q)};border-color:${sqSetNoteTone(q)};">${escapeHtmlAttr(q)}</button>`).join('')}
+      </div>
+      <textarea class="form-input" data-sqn-input rows="2" placeholder="พิมพ์ Note เช่น สั่งทำใหม่แล้ว PO 1234 · คาดว่าได้ของ 20 ธ.ค."
+        style="width:100%;font-size:15px;resize:vertical;"></textarea>
+      ${cur && cur.at ? `<div style="font-size:11px;color:var(--text-3);margin-top:5px;">แก้ล่าสุด ${escapeHtmlAttr(new Date(cur.at).toLocaleString('th-TH'))}${cur.by ? ' โดย ' + escapeHtmlAttr(cur.by) : ''}</div>` : ''}
+      <div style="display:flex;gap:8px;align-items:center;margin-top:14px;">
+        ${cur ? '<button type="button" class="btn btn-ghost" data-sqn-clear style="color:var(--red);">ลบ Note</button>' : ''}
+        <span style="flex:1;"></span>
+        <button type="button" class="btn btn-ghost" data-sqn-cancel>ยกเลิก</button>
+        <button type="button" class="btn btn-primary" data-sqn-ok>บันทึก</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const input = overlay.querySelector('[data-sqn-input]');
+  input.value = cur ? cur.text : '';
+  const close = () => overlay.remove();
+  const save = text => {
+    const next = String(text || '').trim();
+    const by = currentUser && currentUser.name ? currentUser.name : '';
+    close();
+    withCloudRetry(() => {
+      const prev = sqSetNoteOf(key);
+      if (next && prev && prev.text === next) return 'noop';
+      if (!next && !prev) return 'noop';
+      if (next) sqSetNote[key] = { text: next, at: new Date().toISOString(), by };
+      else delete sqSetNote[key];
+      persistState();
+      renderDashboardSqPanel();
+    });
+  };
+  overlay.querySelectorAll('[data-sqn-quick]').forEach(b => b.onclick = () => {
+    input.value = b.getAttribute('data-sqn-quick');
+    input.focus();
+  });
+  overlay.querySelector('[data-sqn-ok]').onclick = () => save(input.value);
+  overlay.querySelector('[data-sqn-cancel]').onclick = close;
+  const clr = overlay.querySelector('[data-sqn-clear]');
+  if (clr) clr.onclick = () => save('');
+  overlay.onclick = e => { if (e.target === overlay) close(); };
+  input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(input.value); } else if (e.key === 'Escape') close(); };
+  setTimeout(() => { input.focus(); input.select(); }, 0);
 }
 function dashSqReadyCardHtml(sets) {
   return dashSqStatusCardHtml(sets, {
@@ -16816,6 +16910,9 @@ let sqSetStatus = {};
 let sqSetMachine = {};
 // เวลาที่ตั้งสถานะชุดเอง (คีย์ = sqSetKey · ค่า = ISO) — ใช้บอกเวลาบนการ์ดรอแต่งของชุดที่ระบบผลิตไม่ได้บันทึกการถอด
 let sqSetStatusAt = {};
+// บันทึกย่อของชุด Roll SQ บนการ์ด "OD ใกล้หมด / ถึงอายุแล้ว" (คีย์ = sqSetKey · ค่า = { text, at, by })
+// ใช้จดว่าชุดไหนสั่งทำใหม่แล้ว/ยังไม่สั่ง (ผู้ใช้ขอ 9 ธ.ค. 69) · ประกาศตรงนี้เหตุผลเดียวกับด้านบน (TDZ)
+let sqSetNote = {};
 // จอที่แต่ละคนใช้ล่าสุด (คีย์ = ชื่อผู้ใช้ · ค่า = { kind: phone|tablet|desktop, w, h, at }) — Admin กด "ดูเป็น"
 // แล้วแสดงขนาดจอเดียวกับที่คนนั้นใช้จริง (ผู้ใช้ขอ 25 พ.ย. 69) · บันทึกเฉพาะตอนจอเปลี่ยน (ดู recordUserDevice)
 let userDevices = {};
@@ -17229,7 +17326,7 @@ function requestReloadAllDevices() {
 
 function buildStateSnapshot() {
   return {
-    toolingData, extraRollSets, rollSetOrder, rollSetPalettes, rollColorSeq, rollSetMachines, rollSetStatus, rollColorStatus, rollSetNote, rollColorActiveMachine, rollSetCategoryTemplates, rollLifeSpec, sqSetStatus, sqSetStatusAt, userDevices, sqSetMachine, sqSizeMachines, sqExtraSizes, sawProblemLog, sawInspections,
+    toolingData, extraRollSets, rollSetOrder, rollSetPalettes, rollColorSeq, rollSetMachines, rollSetStatus, rollColorStatus, rollSetNote, rollColorActiveMachine, rollSetCategoryTemplates, rollLifeSpec, sqSetStatus, sqSetStatusAt, sqSetNote, userDevices, sqSetMachine, sqSizeMachines, sqExtraSizes, sawProblemLog, sawInspections,
     planTasks, planTaskSeq, companyHolidays, companyHolidaySeq, planDayEndTime, planDayWorker, teamMembers, teamSeq,
     dailyStatusByDate, dailyActualTimes, dailyChecklistTasks, dailyChecklistSeq, dailyAutoContinuedDates,
     dailyPieceStatus, rollSizeLog, rollSizeLogSeq, dailyPauseLog, dailyPauseLogSeq,
@@ -17578,6 +17675,7 @@ function applyState(saved) {
   if (saved.rollSetNote) rollSetNote = saved.rollSetNote;
   if (saved.sqSetStatus) sqSetStatus = saved.sqSetStatus;
   if (saved.sqSetStatusAt) sqSetStatusAt = saved.sqSetStatusAt;
+  if (saved.sqSetNote) sqSetNote = saved.sqSetNote;
   if (saved.userDevices) userDevices = saved.userDevices;
   if (saved.sqSetMachine) sqSetMachine = saved.sqSetMachine;
   if (saved.sqSizeMachines) sqSizeMachines = saved.sqSizeMachines;
@@ -22415,6 +22513,7 @@ function editSqSet(id) {
         if (sqSetStatus[key0]) { sqSetStatus[sid] = sqSetStatus[key0]; delete sqSetStatus[key0]; }
         if (sqSetStatusAt[key0]) { sqSetStatusAt[sid] = sqSetStatusAt[key0]; delete sqSetStatusAt[key0]; }
         if (sqSetMachine[key0]) { sqSetMachine[sid] = sqSetMachine[key0]; delete sqSetMachine[key0]; }
+        if (sqSetNote[key0]) { sqSetNote[sid] = sqSetNote[key0]; delete sqSetNote[key0]; }
         if (selectedSqSetKey === key0) selectedSqSetKey = sid;
       }
       set.forEach((x, i) => {
