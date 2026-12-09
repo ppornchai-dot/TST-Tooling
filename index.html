@@ -1387,7 +1387,7 @@ canvas{display:block;}
         <div class="card-header">
           <span class="card-title" style="font-size:17px;color:var(--amber);display:inline-flex;align-items:center;gap:8px;">
             <span style="width:11px;height:11px;border-radius:50%;background:var(--amber);flex-shrink:0;"></span>ชุด Roll มีปัญหา
-            <span style="font-size:12px;font-weight:600;color:var(--text-3);">(ชุด Roll ไม่ครบ · ไม่พร้อมใช้งาน)</span></span>
+            <span style="font-size:12px;font-weight:600;color:var(--text-3);">(มีปัญหา · ชุด Roll ไม่ครบ · ไม่พร้อมใช้งาน)</span></span>
           <span style="margin-left:auto;font-size:12px;color:var(--text-3);">
             <span id="dash-roll-problem-count" style="font-weight:700;color:var(--amber);">0</span> ชุด
           </span>
@@ -1517,6 +1517,7 @@ canvas{display:block;}
           <div class="reg-kpi"><span class="reg-kpi-val" style="color:var(--st-waitpolish);" id="kpi-roll-waitpolish">0</span><span class="reg-kpi-lbl">รอขัด</span></div>
           <div class="reg-kpi"><span class="reg-kpi-val" style="color:var(--st-incomplete);" id="kpi-roll-incomplete">0</span><span class="reg-kpi-lbl">ชุด Roll ไม่ครบ</span></div>
           <div class="reg-kpi"><span class="reg-kpi-val" style="color:var(--st-notready);" id="kpi-roll-notready">0</span><span class="reg-kpi-lbl">ไม่พร้อมใช้งาน</span></div>
+          <div class="reg-kpi"><span class="reg-kpi-val" style="color:var(--amber);" id="kpi-roll-problem">0</span><span class="reg-kpi-lbl">ชุด Roll มีปัญหา</span></div>
         </div>
         <div class="reg-registry-grid" style="display:grid;grid-template-columns:400px 1fr;gap:14px;align-items:start;">
           <!-- COL 1: Size Roll -->
@@ -2615,7 +2616,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.8';
+const APP_BUILD = '2026-12-09.9';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -2912,7 +2913,7 @@ function openRollStatusQuickPick(setName, colorKey) {
   const colorLabel = rollColorLabelFor(setName, colorKey);
   document.getElementById('rsq-title').textContent = 'สถานะชุด Roll';
   // เรียงให้ "พร้อมใช้งาน" อยู่ปุ่มแรกและเด่นที่สุด เพราะเป็นสถานะที่กดบ่อยสุดจากการ์ดรอแต่ง/รอขัด
-  const order = ['ready', 'inuse', 'waitdress', 'waitpolish', 'incomplete', 'not-ready'];
+  const order = ['ready', 'inuse', 'waitdress', 'waitpolish', 'incomplete', 'not-ready', 'problem'];
   document.getElementById('rsq-body').innerHTML = `
     <div style="font-size:15px;font-weight:800;color:var(--text-1);margin-bottom:2px;">${escapeHtmlAttr(setName)}</div>
     <div style="font-size:12.5px;color:var(--text-3);margin-bottom:12px;">ชุดสี ${escapeHtmlAttr(colorLabel)}
@@ -4309,7 +4310,7 @@ function renderDashboardInUseRoll() {
   renderDashboardRollStatusCard('dash-roll-ready-list', 'dash-roll-ready-count', 'ready',
     'ไม่มีชุด Roll ที่พร้อมใช้งานตอนนี้', 'var(--green)', 'var(--green-dim)');
   renderDashboardRollStatusCard('dash-roll-problem-list', 'dash-roll-problem-count', 'problem',
-    'ไม่มีชุด Roll ที่มีปัญหาตอนนี้ (ชุด Roll ไม่ครบ / ไม่พร้อมใช้งาน)', 'var(--amber)', 'var(--amber-dim)');
+    'ไม่มีชุด Roll ที่มีปัญหาตอนนี้ (มีปัญหา / ชุด Roll ไม่ครบ / ไม่พร้อมใช้งาน)', 'var(--amber)', 'var(--amber-dim)');
   // ส่งประเภทงานไปด้วย เพื่อตัดชุดที่วางแผนแต่ง/ขัดไว้แล้วออกจากรายการ "รอ"
   renderDashboardRollStatusCard('dash-roll-waitdress-list', 'dash-roll-waitdress-count', 'waitdress',
     'ไม่มีชุด Roll ที่รอแต่งตอนนี้', 'var(--red)', 'var(--red-dim)', 'cnc');
@@ -4391,7 +4392,7 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
   if (!el) return;
   // เดิมชุดที่วางแผนแต่ง/ขัดไปแล้วถูกซ่อนออกจากการ์ดนี้ — ตอนนี้ยังแสดงอยู่ พร้อมบอกวันที่จะเสร็จไว้ท้ายแถว
   const entries = status === 'problem'
-    ? ['incomplete', 'not-ready'].flatMap(st => getRollColorEntriesByStatus(st).map(e => ({ ...e, status: st })))
+    ? ['problem', 'incomplete', 'not-ready'].flatMap(st => getRollColorEntriesByStatus(st).map(e => ({ ...e, status: st })))
     : getRollColorEntriesByStatus(status);
   const countEl = document.getElementById(countId);
   if (countEl) countEl.textContent = entries.length;
@@ -16957,6 +16958,7 @@ const ROLL_COLOR_STATUS_META = {
   waitpolish: { label: 'รอขัด',            short: 'รอขัด',    color: 'var(--st-waitpolish)',  bg: 'var(--st-waitpolish-dim)',  optBg: '#F6EFBE' },
   incomplete: { label: 'ชุด Roll ไม่ครบ',  short: 'ไม่ครบ',   color: 'var(--st-incomplete)',  bg: 'var(--st-incomplete-dim)',  optBg: '#EDE2D8' },
   'not-ready':{ label: 'ไม่พร้อมใช้งาน',   short: 'ไม่พร้อม', color: 'var(--st-notready)',    bg: 'var(--st-notready-dim)',    optBg: '#DBDDE2' },
+  problem:    { label: 'ชุด Roll มีปัญหา', short: 'มีปัญหา',  color: 'var(--amber)',          bg: 'var(--amber-dim)',          optBg: '#FBE3C4' },
 };
 
 // สถานะความพร้อมใช้งานของแต่ละ "ชุดสี Roll" — คีย์แยกตาม Size Roll + สี เพราะสีเป็นอิสระต่อกลุ่ม
@@ -21095,13 +21097,13 @@ function switchRollDetailTab(tab) {
 // ถ้าชุด Size Roll ไหนมีสีเดียว (หรือยังไม่ได้แยกสีเลย) นับเป็น 1 ชุด ถ้ามีหลายสีที่ใช้จริง นับเป็นจำนวนเท่ากับสีนั้นๆ
 // สถานะของแต่ละหน่วยมาจาก rollColorStatusFor(set, color) (ตั้งค่าได้ที่ปุ่มดรอปดาวน์ในการ์ดชุดสี Roll) ไม่ใช่ r.status ของ Roll ย่อยแต่ละตัว
 const ROLL_KPI_CATEGORY_KEYS = { Forming: 'forming', Sizing: 'sizing', TH: 'th' };
-const ROLL_KPI_STATUS_KEYS = { inuse: 'inuse', ready: 'ready', waitdress: 'waitdress', waitpolish: 'waitpolish', incomplete: 'incomplete', 'not-ready': 'notready' };
+const ROLL_KPI_STATUS_KEYS = { inuse: 'inuse', ready: 'ready', waitdress: 'waitdress', waitpolish: 'waitpolish', incomplete: 'incomplete', 'not-ready': 'notready', problem: 'problem' };
 
 function updateRollKpi() {
   const d = toolingData.roll;
   document.getElementById('cnt-roll').textContent = d.length;
 
-  const counts = { forming: 0, sizing: 0, th: 0, inuse: 0, ready: 0, waitdress: 0, waitpolish: 0, incomplete: 0, notready: 0 };
+  const counts = { forming: 0, sizing: 0, th: 0, inuse: 0, ready: 0, waitdress: 0, waitpolish: 0, incomplete: 0, notready: 0, problem: 0 };
   getRollSets().forEach(setName => {
     const rows = d.filter(r => r.set === setName);
     if (!rows.length) return;
@@ -21123,6 +21125,8 @@ function updateRollKpi() {
   document.getElementById('kpi-roll-waitpolish').textContent = counts.waitpolish;
   document.getElementById('kpi-roll-incomplete').textContent = counts.incomplete;
   document.getElementById('kpi-roll-notready').textContent = counts.notready;
+  const kp = document.getElementById('kpi-roll-problem');
+  if (kp) kp.textContent = counts.problem;
 }
 
 // รายการ Roll ที่กรองแล้วตามขอบเขต Size Roll / ชุดสี / คำค้นหา / สถานะที่เลือกอยู่ตอนนี้ — ใช้ร่วมกันทั้งตอน render ตารางและตอนหาตำแหน่งแทรกแถวใหม่
@@ -27239,7 +27243,7 @@ function onProdEntrySetChange(prefix) {
     return;
   }
   colorSel.disabled = false;
-  const palette = getSetPalette(setName).filter(c => rollColorStatusFor(setName, c.key) !== 'not-ready');
+  const palette = getSetPalette(setName).filter(c => !['not-ready', 'problem'].includes(rollColorStatusFor(setName, c.key)));
   colorSel.innerHTML = '<option value="">— ทั้งหมด —</option>' + palette.map(c => `<option value="${c.key}">${escapeHtmlAttr(c.label)}</option>`).join('');
   fillProdEntryQtyFromRoll(prefix);
 }
