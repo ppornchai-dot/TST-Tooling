@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.11';
+const APP_BUILD = '2026-12-09.12';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -2982,6 +2982,20 @@ function rollColorPillHtml(dot, label, opts) {
     title="${escapeHtmlAttr('ชุดสี ' + (label || ''))}">${escapeHtmlAttr(label || '')}</span>`;
 }
 
+// ลูกที่ขาดของชุดสีหนึ่ง: 1) ลูกที่ตั้งสถานะ "ไม่มี Roll" (ค่าที่เก็บ = ไม่มีลูกรีด)
+// 2) ชื่อลูกที่ชุดสีอื่นของ Size Roll เดียวกันมี แต่ชุดสีนี้ไม่มี · เรียงตามลำดับในทะเบียน
+function rollSetColorMissing(setName, colorKey) {
+  const rows = (toolingData.roll || []).filter(r => r.set === setName);
+  const nameOf = r => String(r.name || r.position || '').trim();
+  const mine = rows.filter(r => (r.color || NO_COLOR_KEY) === colorKey);
+  const have = new Set(mine.filter(r => r.status !== 'ไม่มีลูกรีด' && r.status !== 'ไม่มี Roll').map(nameOf));
+  const out = [];
+  rows.forEach(r => {
+    const n = nameOf(r);
+    if (n && n !== '—' && !have.has(n) && !out.includes(n)) out.push(n);
+  });
+  return out;
+}
 function dashRollInUseChipHtml(e, badgeColor, rowBg, plannedWorkType, opt) {
   const machineLabel = opt && opt.badge ? opt.badge : (e.machines.length ? e.machines.join('/') : '—');
   if (opt && opt.badgeColor) badgeColor = opt.badgeColor;
@@ -2989,7 +3003,7 @@ function dashRollInUseChipHtml(e, badgeColor, rowBg, plannedWorkType, opt) {
   // การ์ดรอแต่ง/รอขัด: บอกท้ายแถวว่าวางแผนไว้เสร็จวันไหน (หรือยังไม่ได้วางแผน)
   const finishHtml = rollFinishTagHtml(e, plannedWorkType);
   return `<div onclick="${jsCallAttr('openRollStatusQuickPick', e.set, e.colorKey)}"
-    style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;cursor:pointer;
+    style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;cursor:pointer;${opt && opt.extraHtml ? 'flex-wrap:wrap;row-gap:4px;' : ''}
            border:${rowBg === 'var(--inuse-dim)' ? '2px solid var(--inuse-neon);box-shadow:var(--inuse-neon-glow)' : '1px solid var(--border-light)'};background:${rowBg || 'var(--accent-glow)'};transition:filter .12s;margin-bottom:6px;"
     onmouseover="this.style.filter='brightness(0.97)'" onmouseout="this.style.filter='none'"
     title="กดเพื่อเลือกสถานะของชุดนี้ (หรือเปิดดูในทะเบียน Tooling)">
@@ -4469,9 +4483,13 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
                 { name: parseSizeRollName(e.set).category || e.set });
               // การ์ดชุดมีปัญหา: ป้าย/พื้นแถวตามสถานะ + ป้ายบอกสถานะท้ายแถว
               const m = ROLL_COLOR_STATUS_META[e.status] || {};
+              // บอกด้วยว่าขาดลูกไหน (ผู้ใช้ขอ 9 ธ.ค. 69)
+              const miss = rollSetColorMissing(e.set, e.colorKey);
+              const missHtml = miss.length ? `<span style="order:10;flex-basis:100%;font-size:12px;font-weight:800;color:var(--red);"
+                  title="${escapeHtmlAttr('ลูกที่ขาด: ' + miss.join(', '))}">ขาด ${escapeHtmlAttr(miss.join(', '))}</span>` : '';
               return dashRollInUseChipHtml(e, m.color || badgeColor, m.bg || rowBg, plannedWorkType, {
                 name: parseSizeRollName(e.set).category || e.set,
-                extraHtml: `<span style="margin-left:auto;flex-shrink:0;font-size:11.5px;font-weight:800;white-space:nowrap;padding:2px 9px;border-radius:99px;
+                extraHtml: missHtml + `<span style="margin-left:auto;flex-shrink:0;font-size:11.5px;font-weight:800;white-space:nowrap;padding:2px 9px;border-radius:99px;
                   background:var(--bg-card);color:${m.color};box-shadow:inset 0 0 0 1px ${m.color};">${escapeHtmlAttr(m.label || e.status)}</span>`,
               });
             }).join('')}</div>`).join('')}
