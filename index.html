@@ -484,6 +484,8 @@ body.plan-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none;}
 .chip-gray::before{background:#6B7280;}
 .chip-slate{background:rgba(71,85,105,0.10);color:#475569;}
 .chip-slate::before{background:#475569;}
+.chip-dark{background:rgba(31,41,55,0.10);color:#1F2937;}
+.chip-dark::before{background:#1F2937;}
 
 /* ─── PRIORITY ────────────────────────────────── */
 .prio{
@@ -1557,16 +1559,7 @@ canvas{display:block;}
                 </div>
                 <select class="form-select" id="roll-detail-status-filter" style="width:160px;" onchange="renderRollTable(pageState.roll = 1)">
                   <option value="">ทุกสถานะ</option>
-                  <option>กำลังใช้งาน</option>
-                  <option>พร้อมใช้งาน</option>
-                  <option>รอใช้งาน</option>
-                  <option>แต่ง Roll</option>
-                  <option>รอแต่ง</option>
-                  <option>ขัด Roll</option>
-                  <option>รอขัด</option>
-                  <option>อายุ</option>
-                  <option value="ไม่มีลูกรีด">ไม่มี Roll</option>
-                  <option>ยกเลิกใช้งาน</option>
+                  <option>กำลังใช้งาน</option><option>พร้อมใช้งาน</option><option>รอแต่ง</option><option>รอขัด</option><option value="ไม่มีลูกรีด">ไม่มี Roll</option><option>ยกเลิกใช้งาน</option><option>ไม่พร้อมใช้งาน</option>
                 </select>
               </div>
               <div class="table-wrap" style="overflow-x:auto;">
@@ -2514,6 +2507,7 @@ const ROLL_STATUS_STEPS = [
   { keys: ['อายุ', 'หมดอายุ', 'มีปัญหา'], label: 'อายุ',        color: C_RED,    cls: 'chip-red' },
   { keys: ['ไม่มีลูกรีด', 'ไม่มี Roll'],  label: 'ไม่มี Roll',  color: C_GRAY,   cls: 'chip-gray' },   // แสดง "ไม่มี Roll" · ค่าที่เก็บยังเป็น "ไม่มีลูกรีด"
   { keys: ['ยกเลิกใช้งาน'],              label: 'ยกเลิกใช้งาน', color: C_SLATE,  cls: 'chip-slate' },
+  { keys: ['ไม่พร้อมใช้งาน'],            label: 'ไม่พร้อมใช้งาน', color: '#1F2937', cls: 'chip-dark' },
 ];
 // หมวดอื่น (Roll SQ / ใบเลื่อย / มีดสลิตเตอร์) ยังใช้ 3 สถานะรวมแบบเดิม
 function otherStatusSteps(items) {
@@ -2616,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.10';
+const APP_BUILD = '2026-12-09.11';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -9794,12 +9788,8 @@ const MODAL_FORMS = {
       <div class="modal-row">
         <div class="form-group"><label class="form-label">สถานะ</label>
           <select class="form-select" id="f-status">
-            <option>กำลังใช้งาน</option><option>พร้อมใช้งาน</option>
-            <option>รอใช้งาน</option>
-            <option>แต่ง Roll</option><option>รอแต่ง</option>
-            <option>ขัด Roll</option><option>รอขัด</option>
-            <option>อายุ</option><option value="ไม่มีลูกรีด">ไม่มี Roll</option>
-            <option>ยกเลิกใช้งาน</option>
+            <!-- เหลือ 7 สถานะ (ผู้ใช้ขอ 9 ธ.ค. 69) · Roll ที่สถานะเดิมไม่อยู่ในรายการ ฟอร์มจะเติมตัวเลือก "(สถานะเดิม)" ให้ตอนเปิด -->
+            <option>กำลังใช้งาน</option><option>พร้อมใช้งาน</option><option>รอแต่ง</option><option>รอขัด</option><option value="ไม่มีลูกรีด">ไม่มี Roll</option><option>ยกเลิกใช้งาน</option><option>ไม่พร้อมใช้งาน</option>
           </select>
         </div>
         <div class="form-group"><label class="form-label">สี</label>
@@ -16826,7 +16816,7 @@ const pageState = { roll: 1, sq: 1, saw: 1, slitter: 1 };
 function statusChip(s) {
   const map = {'พร้อมใช้':'chip-green','ใช้งานอยู่':'chip-blue','ซ่อมบำรุง':'chip-amber','Regrind':'chip-amber','ใกล้หมดอายุ':'chip-amber','มีปัญหา':'chip-amber','หมดอายุ':'chip-red',
     'กำลังใช้งาน':'chip-yellow','พร้อมใช้งาน':'chip-green','แต่ง Roll':'chip-amber','ขัด Roll':'chip-purple','อายุ':'chip-red',
-    'รอใช้งาน':'chip-cyan','รอแต่ง':'chip-brown','รอขัด':'chip-pink','ไม่มีลูกรีด':'chip-gray','ยกเลิกใช้งาน':'chip-slate',
+    'รอใช้งาน':'chip-cyan','รอแต่ง':'chip-brown','รอขัด':'chip-pink','ไม่มีลูกรีด':'chip-gray','ยกเลิกใช้งาน':'chip-slate','ไม่พร้อมใช้งาน':'chip-dark',
     'รอลับคม':'chip-red','กำลังลับคม':'chip-amber'};
   const shown = s === 'ไม่มีลูกรีด' ? 'ไม่มี Roll' : s;   // ชื่อที่แสดง (ค่าที่เก็บยังเป็นคำเดิม)
   return `<span class="chip ${map[s]||'chip-blue'}">${shown}</span>`;
@@ -21144,7 +21134,7 @@ function computeRollViewData() {
   const q = ((document.getElementById('roll-detail-search')||{}).value || '').trim().toLowerCase();
   if (q) data = data.filter(r => r.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
   const statusFilter = (document.getElementById('roll-detail-status-filter')||{}).value || '';
-  if (statusFilter) data = data.filter(r => r.status === statusFilter);
+  if (statusFilter) data = data.filter(r => r.status === statusFilter || (statusFilter === 'พร้อมใช้งาน' && r.status === 'พร้อมใช้'));
 
   return data;
 }
@@ -21243,7 +21233,17 @@ function editRoll(idx) {
   document.getElementById('f-grindtime').value = r.grindTime === '—' ? '' : r.grindTime;
   document.getElementById('f-polishtime').value = r.polishTime === '—' ? '' : r.polishTime;
   document.getElementById('f-service').value = r.lastService === '—' ? '' : r.lastService;
-  document.getElementById('f-status').value = r.status;
+  {
+    const sel = document.getElementById('f-status');
+    sel.querySelectorAll('option[data-legacy]').forEach(o => o.remove());
+    const st = r.status === 'พร้อมใช้' ? 'พร้อมใช้งาน' : r.status;   // คำเก่าที่ความหมายเดียวกัน
+    if (st && st !== '—' && ![...sel.options].some(o => o.value === st)) {
+      const o = document.createElement('option');
+      o.value = st; o.textContent = st + ' (สถานะเดิม)'; o.setAttribute('data-legacy', '1');
+      sel.appendChild(o);
+    }
+    sel.value = st && st !== '—' ? st : 'พร้อมใช้งาน';
+  }
   populateColorSelect(r.set, r.color);
   document.getElementById('modal-overlay').classList.add('open');
   document.querySelector('.modal-footer .btn-primary').onclick = function() {
