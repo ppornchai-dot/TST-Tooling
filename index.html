@@ -2602,7 +2602,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.4';
+const APP_BUILD = '2026-12-09.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8771,7 +8771,7 @@ function renderToolingLife() {
   const loaded = !!(prodSawLive && prodSawLive.at);
   // อายุใบเลื่อย = OD ปัจจุบัน เทียบ OD หมดอายุ — เหลือ (mm) = OD ปัจจุบัน − OD หมดอายุ
   // ถึงอายุ (≤ 0) ขึ้นก่อน แล้วเรียงตามที่เหลือน้อยสุด · ใบที่ยังไม่มี OD หมดอายุ/OD ปัจจุบันไปท้ายสุด
-  const SAW_OD_WARN_MM = 10;
+  const SAW_OD_WARN_MM = sawOdWarnMm();
   const list = reg.map(r => {
     const cur = sawOdNum(sawCurOd(r)), min = sawOdNum(r.odMin);
     const left = cur != null && min != null ? Math.round((cur - min) * 10) / 10 : null;
@@ -9424,13 +9424,32 @@ function renderDashboardSimpleToolingPanel(key, name) {
     ${key === 'saw' ? (() => {
       // ใบเลื่อยหมดอายุ ต่อจากพร้อมใช้งาน (ผู้ใช้ขอ 25 พ.ย. 69) — ใบที่สถานะเป็น "หมดอายุ" (ตั้งในทะเบียน) รูปแบบเดียวกับการ์ดพร้อมใช้งาน
       const expiredItems = items.filter(it => it.status === 'หมดอายุ');
+      // ใบเลื่อยใกล้หมดอายุ (ผู้ใช้ขอ 9 ธ.ค. 69) — เกณฑ์เดียวกับหน้าอายุ Tooling: OD เหลือไม่เกิน sawOdWarnMm() mm
+      // ไม่นับใบที่ตั้งสถานะหมดอายุ/ยกเลิกใช้งานแล้ว · ใบที่ OD ถึงอายุแล้วแต่ยังไม่ได้ตั้งสถานะก็ขึ้นที่นี่ (ป้ายแดง "ถึงอายุแล้ว")
+      const regSaw = (toolingData || {}).saw || [];
+      const nearItems = items.filter(it => {
+        if (it.status === 'หมดอายุ' || it.status === 'ยกเลิกใช้งาน') return false;
+        const left = sawOdLeftMm(regSaw.find(x => x.id === it.id) || it);
+        return left != null && left <= sawOdWarnMm();
+      });
       return `<div class="card">
+        <div class="card-header">${sawListCardTitleHtml('ใบเลื่อยใกล้หมดอายุ (OD เหลือไม่เกิน ' + sawOdWarnMm() + ' mm)', 'var(--amber)', nearItems.length)}</div>
+        ${sawReadyListHtml(nearItems, { near: true })}
+      </div>
+      <div class="card">
         <div class="card-header">${sawListCardTitleHtml('ใบเลื่อยหมดอายุ', 'var(--red)', expiredItems.length)}</div>
         ${sawReadyListHtml(expiredItems, { expired: true })}
       </div>`;
     })() : ''}`;
 }
 
+// เกณฑ์ "ใกล้หมดอายุ" ของใบเลื่อย: OD ปัจจุบันเหลือไม่เกินกี่ mm ถึง OD หมดอายุ (ใช้ทั้งหน้าอายุ Tooling และ Dashboard)
+function sawOdWarnMm() { return 10; }
+// OD ที่เหลือก่อนถึง OD หมดอายุ (mm) — null ถ้ายังไม่มี OD ปัจจุบันหรือ OD หมดอายุ
+function sawOdLeftMm(r) {
+  const cur = sawOdNum(sawCurOd(r)), min = sawOdNum(r.odMin);
+  return cur != null && min != null ? Math.round((cur - min) * 10) / 10 : null;
+}
 // หัวการ์ดใบเลื่อยพร้อมใช้งาน / หมดอายุ — แบบเดียวกับหัวการ์ดชุด Roll SQ (จุดสี + ชื่อ · จำนวนตัวหนาสีเดียวกัน)
 function sawListCardTitleHtml(title, color, n) {
   return `<span class="card-title" style="font-size:17px;color:${color};display:inline-flex;align-items:center;gap:8px;">
@@ -9442,8 +9461,12 @@ function sawListCardTitleHtml(title, color, n) {
 // opts.expired = การ์ดใบเลื่อยหมดอายุ — รูปแบบเดียวกัน แต่โทนแดง
 function sawReadyListHtml(list, opts) {
   const expiredCard = !!(opts && opts.expired);
-  const tone = expiredCard ? { bg: 'var(--red-dim)', badge: 'var(--red)', what: 'หมดอายุ' } : { bg: 'var(--green-dim)', badge: 'var(--green)', what: 'พร้อมใช้งาน' };
-  if (!list.length) return `<div style="padding:22px 14px;text-align:center;color:var(--text-3);font-size:13px;">${expiredCard ? 'ไม่มีใบเลื่อยที่หมดอายุ' : 'ยังไม่มีใบเลื่อยที่พร้อมใช้งาน'}</div>`;
+  const nearCard = !!(opts && opts.near);
+  const tone = expiredCard ? { bg: 'var(--red-dim)', badge: 'var(--red)', what: 'หมดอายุ' }
+    : nearCard ? { bg: 'var(--amber-dim)', badge: 'var(--amber)', what: 'ใกล้หมดอายุ' }
+    : { bg: 'var(--green-dim)', badge: 'var(--green)', what: 'พร้อมใช้งาน' };
+  if (!list.length) return `<div style="padding:22px 14px;text-align:center;color:var(--text-3);font-size:13px;">${expiredCard ? 'ไม่มีใบเลื่อยที่หมดอายุ'
+    : nearCard ? 'ไม่มีใบเลื่อยที่ใกล้หมดอายุ (OD เหลือไม่เกิน ' + sawOdWarnMm() + ' mm)' : 'ยังไม่มีใบเลื่อยที่พร้อมใช้งาน'}</div>`;
   const reg = (toolingData || {}).saw || [];
   const rows = list.slice().sort((a, b) => String(a.machine || '~').localeCompare(String(b.machine || '~'))
     || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
@@ -9460,7 +9483,15 @@ function sawReadyListHtml(list, opts) {
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <span style="font-size:14px;font-weight:800;color:#fff;background:${tone.badge};padding:3px 11px;border-radius:6px;">รหัส ${escapeHtmlAttr(it.id || '—')}</span>
       ${od && od !== '—' ? `<span style="flex-shrink:0;font-size:11.5px;font-weight:800;padding:1px 8px;border-radius:99px;
-          background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);">${escapeHtmlAttr(od)}</span>` : ''}${sawThickPillHtml(it)}
+          background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);">${escapeHtmlAttr(od)}</span>` : ''}${sawThickPillHtml(it)}${(() => {
+        if (!nearCard) return '';
+        const left = sawOdLeftMm(r);
+        if (left == null) return '';
+        const c = left <= 0 ? 'var(--red)' : 'var(--amber)';
+        const txt = left <= 0 ? 'ถึงอายุแล้ว' + (left < 0 ? ' (เกิน ' + (-left).toLocaleString() + ' mm)' : '') : 'เหลือ ' + left.toLocaleString() + ' mm';
+        return `<span style="flex-shrink:0;font-size:11.5px;font-weight:800;padding:1px 8px;border-radius:99px;background:var(--bg-card);color:${c};
+          box-shadow:inset 0 0 0 1px ${c};" title="${escapeHtmlAttr('OD หมดอายุ ' + (r.odMin || '—'))}">${escapeHtmlAttr(txt)}</span>`;
+      })()}
       <span style="margin-left:auto;"></span>
       ${(() => {
         // ป้ายสถานะ ต่อท้าย "ลับคมล่าสุด" (ตำแหน่งเดียวกับการ์ดรอลับคม) — Admin/หัวหน้ากดเปลี่ยนสถานะได้ (เมนูเดียวกับทะเบียนใบเลื่อย ครบทุกสถานะ) แบบเดียวกับการ์ด Roll SQ
