@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.13';
+const APP_BUILD = '2026-12-09.14';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4718,7 +4718,7 @@ function rollAutoFlowWork() {
       if (!tasks.length) {
         const rolls = getMatchingRollsForPlan(e.set, e.colorKey);
         const token = lastRunDateForRollColor(e.set, e.colorKey) || 'none';
-        if (rolls.length && rolls.some(r => r[cfg.mark] !== token)) plan.push({ e, wt, cfg, rolls, token });
+        if (rolls.some(r => !toolingRetired(r) && r[cfg.mark] !== token)) plan.push({ e, wt, cfg, rolls, token });
       } else if (tasks.every(t => planTaskProgressState(t) === 'done')
           && tasks.some(t => !t.autoReadyDone && taskDisplayDate(t) >= from)) {
         advance.push({ e, wt, cfg, tasks });
@@ -4823,12 +4823,13 @@ function rollAutoFlowNow() {
     // Forming → Sizing → TH ของชุดเดียวกันต่อกันในคิว
     w.plan.sort((p, q) => (p.wt === q.wt ? 0 : p.wt === 'cnc' ? -1 : 1) || p.e.set.localeCompare(q.e.set, 'th', { numeric: true }))
       .forEach(x => {
-        const ids = x.rolls.map((_, i) => i);
-        const reg = x.rolls.map(r => parseFloat(r[x.cfg.field]) || 0);
+        const ids = x.rolls.map((_, i) => i).filter(i => !toolingRetired(x.rolls[i]));   // ไม่เอาชิ้นที่ยกเลิกใช้งาน
+        const act = ids.map(i => x.rolls[i]);
+        const reg = act.map(r => parseFloat(r[x.cfg.field]) || 0);
         const known = reg.filter(v => v > 0);
         const fill = known.length ? Math.max(...known) : 0;
         // เริ่มที่เวลาถอด Roll (วันนั้นไม่มีงานอื่น) · มีงานเลยเวลานั้นอยู่แล้ว = ต่อท้ายคิว
-        const at = fill ? planAutoTaskAtQueueEnd(x.wt, x.e.set, ids, x.rolls, reg.map(v => v > 0 ? v : fill),
+        const at = fill ? planAutoTaskAtQueueEnd(x.wt, x.e.set, ids, act, reg.map(v => v > 0 ? v : fill),
           reg.some(v => !(v > 0)), rollAutoPlanChainAnchor(rollAutoPlanAnchor(x), chainEnd[x.wt]), x.e.colorKey) : null;
         if (at) chainEnd[x.wt] = Math.max(chainEnd[x.wt] || 0, planTasksEndMs(at.taskIds));
         x.rolls.forEach(r => { r[x.cfg.mark] = x.token; });   // จดไว้แม้วางไม่ได้ — ไม่ต้องลองซ้ำทุกครั้งที่วาดหน้า
@@ -13456,6 +13457,10 @@ function codePlanSetFor(wt) { return wt === 'slitter' ? SLITTER_PLAN_SET : SAW_P
 // ประเภทงานที่ต้องวัด OD ตอนจบงาน — งานแต่ง Roll / แต่ง Roll SQ / ลับคมใบเลื่อย (งานขัด Roll ไม่ได้วัด)
 function workTypeMeasuresOd(workType) { return workType === 'cnc' || workType === 'sq' || workType === 'saw'; }
 
+// Tooling ชิ้นที่ตั้งสถานะ "ยกเลิกใช้งาน" ไม่ถูกนำไปวางแผนงาน (ผู้ใช้ขอ 9 ธ.ค. 69)
+// ไม่ตัดออกจาก getMatchingRollsForPlan เพราะงานเก่าอ้างชิ้นด้วย "ลำดับในรายการนี้" (rollIds) — ตัดแล้วลำดับเลื่อน งานเก่าจะชี้ผิดชิ้น
+// จึงกรองตอนเลือก/วางแผนแทน: ฟอร์มเพิ่มงาน · วางแผนแต่ง/ขัดอัตโนมัติ · ต่อเวลาที่เหลืออัตโนมัติ
+function toolingRetired(r) { return !!r && String(r.status || '').trim() === 'ยกเลิกใช้งาน'; }
 function getMatchingRollsForPlan(setName, colorKey) {
   if (!setName) return [];
   if (isSawPlanSet(setName)) {
@@ -13539,7 +13544,9 @@ function renderRollOptionsPanel(rolls, selectedIndexes) {
       (t.rollIds || []).forEach(i => { if (pieceEntryFor(d, t.id, i).status !== 'done') sawPlanned.add(Number(i)); });
     });
   }
+  const retiredHidden = rolls.filter((r, idx) => toolingRetired(r) && !selectedSet.has(idx)).length;
   const visible = rolls.map((r, idx) => ({ r, idx }))
+    .filter(x => selectedSet.has(x.idx) || !toolingRetired(x.r))
     // ใบเลื่อย: เฉพาะใบของเครื่องลับที่เลือกในฟอร์ม
     .filter(x => !isSaw || sawBladeGrinder(x.idx) === planFormSawLane)
     .filter(x => !isCode || selectedSet.has(x.idx)
@@ -13575,9 +13582,10 @@ function renderRollOptionsPanel(rolls, selectedIndexes) {
           isSaw && sawHasData ? 'เลือกทุกใบที่รอลับคม' : 'เลือกทั้งหมด'} (${visible.length})
       </label>
       <button type="button" class="btn btn-primary btn-sm" onclick="closeRollDropdown(event)" style="flex-shrink:0;font-weight:800;">ตกลง</button>
-    </div>` + (sawNote ? `<div style="padding:4px 10px 6px;font-size:11.5px;color:var(--text-3);">${escapeHtmlAttr(sawNote)}</div>` : '') +
+    </div>` + (sawNote ? `<div style="padding:4px 10px 6px;font-size:11.5px;color:var(--text-3);">${escapeHtmlAttr(sawNote)}</div>` : '')
+    + (retiredHidden ? `<div style="padding:4px 10px 6px;font-size:11.5px;color:var(--text-3);">ไม่แสดง ${retiredHidden} ชิ้นที่ยกเลิกใช้งาน</div>` : '') +
     visible.map(({ r, idx }) => `<label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:5px;cursor:pointer;font-size:13px;">
-      <input type="checkbox" value="${idx}"${selectedSet.has(idx) ? ' checked' : ''} onchange="toggleRollOption(this)" style="width:14px;height:14px;cursor:pointer;">${isCode ? '<b>' + escapeHtmlAttr(r.id || r.name) + '</b>' : escapeHtmlAttr(r.name)}${sawExtra(r)}
+      <input type="checkbox" value="${idx}"${selectedSet.has(idx) ? ' checked' : ''} onchange="toggleRollOption(this)" style="width:14px;height:14px;cursor:pointer;">${isCode ? '<b>' + escapeHtmlAttr(r.id || r.name) + '</b>' : escapeHtmlAttr(r.name)}${sawExtra(r)}${toolingRetired(r) ? ' <span style="font-size:11px;font-weight:700;color:var(--red);">ยกเลิกใช้งาน</span>' : ''}
     </label>`).join('');
   syncRollSelectAllState();
 }
@@ -13992,7 +14000,7 @@ function recalcPlanTotalsFromSelection(opts) {
 // (ถ้าไม่เหลือ Roll ที่ยังไม่วางแผนเลยสักตัว จะ fallback ไปเลือกทั้งหมดที่พบแทน กันเลือกไม่ได้เลย)
 function fillPlanRollReadonly(setName, colorKey, presetSelectedIndexes, excludeTaskId) {
   const rolls = getMatchingRollsForPlan(setName, colorKey);
-  const allIndexes = rolls.map((_, idx) => idx);
+  const allIndexes = rolls.map((_, idx) => idx).filter(idx => !toolingRetired(rolls[idx]));
   let selectedIndexes;
   if (presetSelectedIndexes && presetSelectedIndexes.length) {
     selectedIndexes = presetSelectedIndexes.filter(idx => idx >= 0 && idx < rolls.length);
@@ -15253,7 +15261,7 @@ function autoContinueRemainingRollTime(workType, setName, colorKey, otCapMinutes
     const remainingList = matchedRolls.map((r, idx) => {
       const full = parseFloat(r[field]) || 0;
       return { idx, roll: r, full, remaining: Math.max(0, full - usedMinutesForIdx(idx, full)) };
-    }).filter(p => p.remaining > 0);
+    }).filter(p => p.remaining > 0 && !toolingRetired(p.roll));
     if (!remainingList.length) break;
     const remainingIdx = remainingList.map(p => p.idx);
     const remainingRolls = remainingList.map(p => p.roll);
