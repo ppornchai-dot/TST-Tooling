@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.14';
+const APP_BUILD = '2026-12-09.15';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -6008,6 +6008,7 @@ function dashRollWorkingChipHtml(e, accentVar, bgVar) {
       <span style="display:block;font-size:13px;font-weight:700;color:var(--text-1);">${escapeHtmlAttr(e.set)}</span>
       <span style="display:block;font-size:11px;color:var(--text-3);">${escapeHtmlAttr(e.colorLabel)}${e.colorLabel ? ' · ' : ''}${detail}${dateNote}</span>
     </span>
+    ${e.actionHtml || ''}
     ${e.cat === 'late' && e.active ? `<span title="งานค้างนี้กำลังทำอยู่ — กดเริ่มไว้แล้วแต่ยังไม่จบ"
       style="font-size:11.5px;font-weight:800;color:${accentVar};background:${bgVar};border:1px solid ${accentVar};border-radius:99px;padding:1px 8px;flex-shrink:0;white-space:nowrap;">● ${escapeHtmlAttr(e.activeLabel || 'กำลังทำ')}</span>` : ''}
     <span style="font-size:${e.cat === 'doing' ? '12px' : '10px'};font-weight:${e.cat === 'doing' ? 800 : 700};color:${style.badgeColor};flex-shrink:0;white-space:nowrap;
@@ -6137,7 +6138,7 @@ function renderDashboardWorkingRoll() {
   ].forEach(cfg => {
     const el = document.getElementById(cfg.listId);
     if (!el) return;
-    const entries = getWorkingRollEntries(cfg.workType).concat(dashDoneTodayEntries(cfg.workType));
+    const entries = getWorkingRollEntries(cfg.workType).concat(dashDoneTodayEntries(cfg.workType)).map(e => dashSqPlanEntry(e));
     const groups = ROLL_WORK_CAT_META.map(m => ({ ...m, list: entries.filter(e => e.cat === m.cat) }));
     const countEl = document.getElementById(cfg.countId);
     if (countEl) {
@@ -6733,20 +6734,105 @@ function dashSqStatusCardHtml(sets, { title, color, groups, emptyText, maxHeight
   </div>`;
 }
 
+// ─── ย้ายงานแต่ง Roll SQ ไปทำที่ CNC / ย้ายกลับ (ผู้ใช้ขอ 9 ธ.ค. 69) ─────────────────────
+// งานยังเป็นชุด SQ เหมือนเดิม (rollSet = SQ:<คีย์ชุด> · ชิ้น R/L ตัวเดิม · จบงานแล้ว OD ลงทะเบียน Roll SQ)
+// แค่เปลี่ยนประเภทงานเป็น 'cnc' = ไปอยู่ในคิวเวลาของ CNC (ช่าง CNC เห็นในหน้างานประจำวันของตัวเอง)
+// ย้ายได้เฉพาะงานที่ยังไม่มีชิ้นไหนกดเริ่ม — เริ่มแล้วมีเวลาจริง/ผู้ทำผูกกับงานใบเดิม ย้ายแล้วประวัติจะเพี้ยน
+// วางต่อท้ายคิวของปลายทาง เริ่มไม่ก่อนตอนนี้ (กติกาเดียวกับการวางแผนอัตโนมัติ) · เวลาต่อชิ้นใช้ของงานเดิม
+function sqDressOpenTasks(setName, workType) {
+  return (planTasks || []).filter(t => {
+    if (!t || t.otherWork || t.workType !== workType || t.rollSet !== setName) return false;
+    const d = taskDisplayDate(t);
+    if ((dailyStatusByDate[d] || {})[t.id] === 'done') return false;
+    const ids = t.rollIds || [];
+    return !(ids.length && ids.every(i => pieceEntryFor(d, t.id, i).status === 'done'));
+  });
+}
+function sqDressTasksUnstarted(tasks) {
+  return tasks.length > 0 && tasks.every(t => {
+    const d = taskDisplayDate(t);
+    const day = (dailyStatusByDate[d] || {})[t.id];
+    if (day && day !== 'pending') return false;
+    return (t.rollIds || []).every(i => (pieceEntryFor(d, t.id, i).status || 'pending') === 'pending');
+  });
+}
+// ชุด SQ ในรายการงานของการ์ด → ชื่อที่อ่านออก (ขนาด + ชุดที่) + ป้าย/ปุ่มย้ายงาน
+//   inSqCard = การ์ดของ Roll SQ เอง ไม่ต้องเติมคำว่า "Roll SQ" หน้าชื่อ (การ์ด CNC ต้องเติม ไม่งั้นปนกับชุด Roll)
+function dashSqPlanEntry(e, inSqCard) {
+  if (!e || e.insert || !isSqPlanSet(e.set)) return e;
+  const h = (toolingData.sq || []).find(r => sqSetKey(r) === sqPlanSetKeyOf(e.set)) || null;
+  const cm = sqColorMeta(h && h.color);
+  const out = { ...e, planSet: e.set,
+    set: (inSqCard === true ? '' : 'Roll SQ ') + (h ? String(h.sizeSq || '').trim() + ' ' + sqSetOrdinalLabel(h) : 'ชุดที่ถูกลบไปแล้ว'),
+    colorLabel: h ? cm.label : '', dot: cm.dot };
+  out.actionHtml = sqMoveTagHtml(out);
+  return out;
+}
+function sqMoveTagHtml(e) {
+  const atCnc = e.workType === 'cnc';
+  const tag = atCnc ? `<span style="flex-shrink:0;font-size:11px;font-weight:800;padding:1px 8px;border-radius:99px;
+      background:var(--accent-glow);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);white-space:nowrap;"
+      title="งานแต่งชุด Roll SQ นี้ย้ายไปทำที่ CNC — อยู่ในคิวงาน CNC">แต่งที่ CNC</span>` : '';
+  if (e.cat === 'done' || !canEditPlan() || !sqDressTasksUnstarted(sqDressOpenTasks(e.planSet, atCnc ? 'cnc' : 'sq'))) return tag;
+  const to = atCnc ? 'sq' : 'cnc';
+  return tag + `<button class="btn btn-ghost btn-sm" style="flex-shrink:0;padding:2px 9px;font-size:11.5px;font-weight:800;
+      color:var(--accent);border:1px solid var(--accent);background:var(--bg-surface);white-space:nowrap;"
+    onclick="event.stopPropagation();${jsCallAttr('moveSqDressWork', e.planSet, to)}"
+    title="${escapeHtmlAttr(atCnc ? 'ย้ายงานแต่งชุดนี้กลับไปคิวงานแต่ง Roll SQ' : 'ย้ายงานแต่งชุดนี้ไปทำที่ CNC (ต่อท้ายคิวงาน CNC)')}">${atCnc ? '↩ ย้ายกลับ SQ' : '→ ย้ายไป CNC'}</button>`;
+}
+function moveSqDressWork(setName, toWt) {
+  if (!canEditPlan()) { alert('ไม่มีสิทธิ์แก้แผนงาน'); return; }
+  const fromWt = toWt === 'cnc' ? 'sq' : 'cnc';
+  const label = planSetLabel(setName);
+  const first = sqDressOpenTasks(setName, fromWt);
+  if (!first.length) { alert('ไม่พบงานแต่งของชุดนี้ในคิว' + (fromWt === 'cnc' ? ' CNC' : 'แต่ง Roll SQ')); return; }
+  if (!sqDressTasksUnstarted(first)) { alert('งานแต่งชุดนี้เริ่มทำไปแล้ว ย้ายไม่ได้'); return; }
+  if (!confirm((toWt === 'cnc' ? 'ย้ายงานแต่ง ' + label + ' ไปทำที่ CNC?\n\nงานจะไปต่อท้ายคิวงาน CNC'
+      : 'ย้ายงานแต่ง ' + label + ' กลับไปคิวงานแต่ง Roll SQ?\n\nงานจะไปต่อท้ายคิวงานแต่ง Roll SQ')
+      + ' (เวลาแต่งต่อชิ้นเท่าเดิม)')) return;
+  let placed = null;
+  withCloudRetry(() => {
+    placed = null;
+    const cur = sqDressOpenTasks(setName, fromWt);     // ทำซ้ำบนข้อมูลใหม่ได้ (ย้ายไปแล้ว = ไม่มีอะไรทำ)
+    if (!cur.length || !sqDressTasksUnstarted(cur)) return 'noop';
+    const scoped = getMatchingRollsForPlan(setName, null);
+    const minBy = new Map();
+    cur.forEach(t => (t.rollIds || []).forEach(i => {
+      if (scoped[i]) minBy.set(i, (minBy.get(i) || 0) + pieceMinutesOfTask(t, i, scoped));
+    }));
+    const ids = [...minBy.keys()].sort((a, b) => a - b);
+    if (!ids.length) return 'noop';
+    const curIds = new Set(cur.map(t => t.id));
+    const keep = planTasks, keepSeq = planTaskSeq;
+    planTasks = planTasks.filter(t => !curIds.has(t.id));
+    const at = planAutoTaskAtQueueEnd(toWt, setName, ids, ids.map(i => scoped[i]), ids.map(i => minBy.get(i)), true, true, null);
+    if (!at) { planTasks = keep; planTaskSeq = keepSeq; return 'noop'; }
+    at.taskIds.forEach(id => {
+      const t = planTasks.find(x => x.id === id);
+      if (t) { delete t.autoFromProd; t.movedFrom = fromWt; }
+    });
+    autoFixPlanSequencing();
+    placed = planAutoTaskActualStart(at);
+    mergeAdjacentPlanTasks();
+    persistState();
+  });
+  if (typeof renderDashboardSqPanel === 'function') renderDashboardSqPanel();
+  renderDashboardWorkingRoll();
+  if (currentPage === 'plan') renderCurrentPlanView();
+  if (!placed) { alert('ย้ายงานไม่สำเร็จ — คิวปลายทางไม่มีที่ว่าง หรือไม่มีเวลาแต่งของชิ้นงาน'); return; }
+  alert('ย้ายงานแต่ง ' + label + (toWt === 'cnc' ? ' ไปทำที่ CNC แล้ว' : ' กลับคิวแต่ง Roll SQ แล้ว')
+    + '\nเริ่ม ' + fmtDateThai(parseISODate(placed.date)) + ' ' + placed.time);
+}
+
 // แยก "กำลังแต่ง" กับ "รอแต่ง" เป็นคนละการ์ด — เดิมรวมอยู่การ์ดเดียว ชุดที่รอคิวแต่งจึงจมอยู่ใต้ชุดที่กำลังแต่ง
 // ชุด Roll SQ กำลังแต่ง — รูปแบบเดียวกับการ์ด "ชุด Roll กำลังแต่ง" (getWorkingRollEntries ตัวเดียวกัน ยุบตามชุด)
 // + ชุดที่ตั้งสถานะ "กำลังแต่ง" เองในทะเบียนแต่ไม่มีในแผน (อยู่กลุ่มกำลังทำ ป้าย "ไม่มีในแผน")
 function dashSqWorkingCardHtml(sets) {
   const accent = 'var(--amber)', accentBg = 'var(--amber-dim)';
-  const headOf = setName => (toolingData.sq || []).find(r => sqSetKey(r) === sqPlanSetKeyOf(setName)) || null;
-  const planned = getWorkingRollEntries('sq').concat(dashDoneTodayEntries('sq')).map(e => {
-    if (e.insert || !isSqPlanSet(e.set)) return e;
-    const h = headOf(e.set);
-    const cm = sqColorMeta(h && h.color);
-    return { ...e, planSet: e.set,
-      set: h ? String(h.sizeSq || '').trim() + ' ' + sqSetOrdinalLabel(h) : 'ชุดที่ถูกลบไปแล้ว',
-      colorLabel: h ? cm.label : '', dot: cm.dot };
-  });
+  // งานแต่งชุด SQ ที่ย้ายไปทำที่ CNC ยังขึ้นในการ์ดนี้ (มีป้าย "แต่งที่ CNC") — หน้างาน SQ ต้องรู้ว่าชุดไปอยู่ไหน
+  const sqOfCnc = list => list.filter(e => !e.insert && isSqPlanSet(e.set));
+  const planned = getWorkingRollEntries('sq').concat(sqOfCnc(getWorkingRollEntries('cnc')))
+    .concat(dashDoneTodayEntries('sq'), sqOfCnc(dashDoneTodayEntries('cnc'))).map(e => dashSqPlanEntry(e, true));
   const plannedSets = new Set(planned.map(e => e.planSet).filter(Boolean));
   const manual = (sets || []).filter(st => st[0] && !prodSqLiveFor(sqSetKey(st[0]))
     && sqSetStatusFor(sqSetKey(st[0])) === 'dressing' && !plannedSets.has(sqPlanSetNameOf(st[0])))
@@ -6854,7 +6940,8 @@ function sqSetPlanDate(setKeyStr) {
   const name = SQ_PLAN_PREFIX + setKeyStr;
   let best = '';
   (planTasks || []).forEach(t => {
-    if (!t || t.workType !== 'sq' || t.otherWork || t.rollSet !== name) return;
+    // ไม่ดูประเภทงาน — งานแต่งชุด SQ ที่ย้ายไปทำที่ CNC ก็ยังเป็นแผนของชุดนี้
+    if (!t || t.otherWork || t.rollSet !== name) return;
     const d = taskDisplayDate(t);
     if ((dailyStatusByDate[d] || {})[t.id] === 'done') return;
     const pieces = (dailyPieceStatus[d] || {})[t.id] || {};
@@ -6869,7 +6956,7 @@ function sqSetPlanState(setKeyStr) {
   const today = dailyTodayIso();
   let st = null;
   (planTasks || []).forEach(t => {
-    if (!t || t.workType !== 'sq' || t.otherWork || t.rollSet !== name) return;
+    if (!t || t.otherWork || t.rollSet !== name) return;   // รวมงานที่ย้ายไปทำที่ CNC
     const d = taskDisplayDate(t);
     if ((dailyStatusByDate[d] || {})[t.id] === 'done') return;
     const pieces = (dailyPieceStatus[d] || {})[t.id] || {};
@@ -9283,13 +9370,13 @@ function sqSetGoesToPlan(setKeyStr) {
 function goToSqDressPlan(setKeyStr) {
   const name = SQ_PLAN_PREFIX + setKeyStr;
   const task = (planTasks || []).filter(t => {
-    if (!t || t.workType !== 'sq' || t.otherWork || t.rollSet !== name) return false;
+    if (!t || t.otherWork || t.rollSet !== name) return false;   // รวมงานที่ย้ายไปทำที่ CNC
     const d = taskDisplayDate(t);
     if ((dailyStatusByDate[d] || {})[t.id] === 'done') return false;
     const ids = t.rollIds || [];
     return !(ids.length && ids.every(i => pieceEntryFor(d, t.id, i).status === 'done'));
   }).sort((a, b) => taskDisplayDate(a).localeCompare(taskDisplayDate(b)))[0];
-  if (task) { goToPlanTask(task.id, taskDisplayDate(task), 'sq'); return; }
+  if (task) { goToPlanTask(task.id, taskDisplayDate(task), task.workType); return; }
   showPage('plan');
   if (!forcedWorkTypeForRole()) currentWorkTypeTab = 'sq';
   if (currentPlanWorkType !== 'sq') switchPlanWorkType('sq');
@@ -11349,7 +11436,7 @@ function renderPlanDayTaskDetailRow(t, colspan, interactive, lockReason, flat) {
       // Roll (แต่ง/ขัด) แบบรายชิ้น: แยกชุด/สีเป็นคอลัมน์ของตัวเอง ชื่อ Roll เหลือแค่ชื่อชิ้นตัวเข้ม (ผู้ใช้ขอ 25 พ.ย. 69)
       // Roll SQ ใช้รูปแบบเดียวกัน (ผู้ใช้ขอ 25 พ.ย. 69): Size = ขนาด SQ · ชื่อ Roll = รหัสชิ้น (เช่น 3_R) · ชุดสี = สีของชุด SQ
       const splitSet = !!(flat && flat.showSet);
-      const splitIsSq = (t.__origin || t).workType === 'sq';
+      const splitIsSq = (t.__origin || t).workType === 'sq' || isSqPlanSet((t.__origin || t).rollSet);
       const sqCm = splitIsSq && p.roll && p.roll.color ? sqColorMeta(p.roll.color) : null;
       const colorPill = !isFirstRow ? ''
         // แสดงแค่สี เป็นป้ายพื้นสีนั้น ดูแวบเดียวรู้ว่าหยิบชุดสีไหน (ชื่อชุดเอาออก — ผู้ใช้ขอ 25 พ.ย. 69)
@@ -11370,7 +11457,7 @@ function renderPlanDayTaskDetailRow(t, colspan, interactive, lockReason, flat) {
           //   Roll SQ: แค่ขนาด (สี/ชุดที่/เดือนผลิตเอาออก ผู้ใช้ขอ 25 พ.ย. 69 — รหัสชิ้นบอกชุดอยู่แล้ว)
           //   Roll (แต่ง/ขัด): Size Roll + ชุดสี — ขนาดเดียวกันมีหลายชุดสี ต้องรู้ว่าหยิบชุดไหน
           isFirstRow && flat && flat.showSet ? `<div style="font-size:11.5px;color:var(--text-3);font-weight:400;">${escapeHtmlAttr(
-            (t.__origin || t).workType === 'sq'
+            splitIsSq
               ? String((((toolingData || {}).sq || []).find(r => sqSetKey(r) === sqPlanSetKeyOf(t.rollSet)) || {}).sizeSq || '').trim()
               : [planSetLabel(t.rollSet), t.rollColor ? planRollColorLabel(t) : ''].filter(x => x && x !== '—').join(' · '))}</div>` : ''}${
           // ใบเลื่อย: บอกเครื่องผลิตของใบนั้น (ตามทะเบียน) ต่อท้ายรหัส
@@ -13318,8 +13405,10 @@ function populatePlanRollSetSelect(selectedSet) {
     sets = sets.filter(s => s === selectedSet || rollSetColorKeysWithStatus(s, need).length);
   }
   const placeholder = need && !sets.length ? '— ไม่มีชุด Roll ที่รอขัด —' : '— เลือก Size Roll —';
+  // งานแต่งชุด Roll SQ ที่ย้ายมาทำที่ CNC — ใส่ชุดนั้นไว้ให้ (เลือกชุด SQ ใหม่จากฟอร์ม CNC ไม่ได้ ใช้ปุ่มย้ายบน Dashboard)
+  if (isSqPlanSet(selectedSet)) sets = [selectedSet].concat(sets);
   sel.innerHTML = `<option value="">${placeholder}</option>` +
-    sets.map(s => `<option value="${escapeHtmlAttr(s)}"${s === selectedSet ? ' selected' : ''}>${escapeHtmlAttr(s)}</option>`).join('');
+    sets.map(s => `<option value="${escapeHtmlAttr(s)}"${s === selectedSet ? ' selected' : ''}>${escapeHtmlAttr(planSetLabel(s))}</option>`).join('');
 }
 
 function populatePlanRollColorSelect(setName, selectedColor) {
@@ -13387,12 +13476,12 @@ function sqPlanSetNameOf(r) { return SQ_PLAN_PREFIX + sqSetKey(r); }
 // Roll SQ: id เป็นรหัสภายในของระบบ (SQ-xxxx) ไม่ใช่รหัสที่หน้างานใช้ — ใช้รหัสในทะเบียน (เช่น 1_R) และชื่อเป็นชิ้น R/L แทน
 function pieceCodeOf(roll, workType) {
   if (!roll) return '';
-  if (workType === 'sq') return String(roll.code || '').trim() || '—';
+  if (workType === 'sq' || isSqPieceRecord(roll)) return String(roll.code || '').trim() || '—';
   return roll.id == null ? '' : String(roll.id);
 }
 function pieceNameOf(roll, workType) {
   if (!roll) return '';
-  if (workType === 'sq') return 'ชิ้น ' + sqPieceLabel(roll.piece);
+  if (workType === 'sq' || isSqPieceRecord(roll)) return 'ชิ้น ' + sqPieceLabel(roll.piece);
   return roll.name == null ? '' : String(roll.name);
 }
 
@@ -13433,7 +13522,7 @@ function sqPlannableSets() {
 function sqSetsWithOpenPlan() {
   const out = new Set();
   (planTasks || []).forEach(t => {
-    if (!t || t.workType !== 'sq' || t.otherWork || !isSqPlanSet(t.rollSet)) return;
+    if (!t || t.otherWork || !isSqPlanSet(t.rollSet)) return;   // รวมงานที่ย้ายไปทำที่ CNC
     const d = taskDisplayDate(t);
     if ((dailyStatusByDate[d] || {})[t.id] === 'done') return;
     const ids = t.rollIds || [];
@@ -16693,7 +16782,7 @@ function dailyLeftoverPieceNames(x) {
   const names = x.remaining.map(i => {
     const r = scoped[i];
     if (!r) return '';
-    return t.workType === 'sq' ? pieceCodeOf(r, 'sq') : String(r.name != null ? r.name : (r.id != null ? r.id : ''));
+    return t.workType === 'sq' || isSqPlanSet(t.rollSet) ? pieceCodeOf(r, 'sq') : String(r.name != null ? r.name : (r.id != null ? r.id : ''));
   }).filter(Boolean);
   return names.length ? names.join(', ') : (t.rollName || '—');
 }
@@ -24456,7 +24545,7 @@ function setPieceStatusForChain(taskId, rollIdx, patch) {
 // (เดิมค้าง "รอแต่ง" ต้องไปเปลี่ยนเองทีละชุด — ชุดที่แต่งเสร็จแล้วจึงยังขึ้นในการ์ดรอแต่ง)
 // ยังมีงานแต่งชุดนี้ค้างอยู่ในแผนอีกใบ = ยังไม่ปลด · สถานะอื่น (กำลังใช้งาน/ไม่พร้อมใช้) ไม่แตะ
 function sqSetReadyAfterDressDone(t) {
-  if (!t || t.workType !== 'sq' || t.otherWork || !isSqPlanSet(t.rollSet)) return;
+  if (!t || t.otherWork || !isSqPlanSet(t.rollSet)) return;   // แต่งที่ CNC ก็ปลดสถานะเหมือนกัน
   const k = sqPlanSetKeyOf(t.rollSet);
   if (!['waitdress', 'dressing'].includes(sqSetStatusFor(k))) return;
   if (sqSetPlanState(k)) return;
@@ -25568,7 +25657,7 @@ function renderDailyTasks() {
     // งานลับคมใบเลื่อยกางรายใบไว้เสมอ — ลับทีละไม่กี่ใบ ช่างต้องกดเริ่ม/จบรายใบอยู่แล้ว ไม่ต้องกดเข้าไปดู
     // งานแต่ง Roll SQ ก็กางไว้เสมอเหมือนกัน — ชุดละ 2 ชิ้น (R/L) ไม่ต้องซ่อนรายการ
     const sawTask = !!(item.raw && isCodeWorkType(item.raw.workType));   // ใบเลื่อย / มีดสลิตเตอร์
-    const alwaysOpen = sawTask || !!(item.raw && item.raw.workType === 'sq');
+    const alwaysOpen = sawTask || !!(item.raw && (item.raw.workType === 'sq' || isSqPlanSet(item.raw.rollSet)));
     const expanded = item.expandable && (techView || alwaysOpen || expandedDailyTaskId === item.key);
     const rowClickable = item.expandable && !techView && !alwaysOpen;
     const rowOpacity = isMine ? '' : 'opacity:.55;';
