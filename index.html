@@ -1382,6 +1382,19 @@ canvas{display:block;}
         <div id="dash-roll-ready-list" style="padding:12px 14px;"></div>
       </div>
 
+      <!-- ROLL PROBLEM — ชุดที่สถานะ "ชุด Roll ไม่ครบ" / "ไม่พร้อมใช้งาน" (ผู้ใช้ขอ 9 ธ.ค. 69) -->
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <span class="card-title" style="font-size:17px;color:var(--amber);display:inline-flex;align-items:center;gap:8px;">
+            <span style="width:11px;height:11px;border-radius:50%;background:var(--amber);flex-shrink:0;"></span>ชุด Roll มีปัญหา
+            <span style="font-size:12px;font-weight:600;color:var(--text-3);">(ชุด Roll ไม่ครบ · ไม่พร้อมใช้งาน)</span></span>
+          <span style="margin-left:auto;font-size:12px;color:var(--text-3);">
+            <span id="dash-roll-problem-count" style="font-weight:700;color:var(--amber);">0</span> ชุด
+          </span>
+        </div>
+        <div id="dash-roll-problem-list" style="padding:12px 14px;"></div>
+      </div>
+
       <!-- ROLL WEIGHT NEAR / OVER THE DRESSING CYCLE -->
       <div class="card" style="margin-bottom:18px;">
         <div class="card-header">
@@ -2602,7 +2615,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.7';
+const APP_BUILD = '2026-12-09.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -2988,7 +3001,7 @@ function dashRollInUseChipHtml(e, badgeColor, rowBg, plannedWorkType, opt) {
     <span style="font-size:15px;font-weight:800;color:#fff;background:${badgeColor || 'var(--accent)'};padding:3px 11px;border-radius:6px;flex-shrink:0;letter-spacing:.02em;">${escapeHtmlAttr(machineLabel)}</span>
     <span style="font-size:13px;font-weight:700;color:var(--text-1);">${escapeHtmlAttr(nameText)}</span>
     ${rollColorPillHtml(e.dot, e.colorLabel)}
-    ${finishHtml}
+    ${finishHtml}${opt && opt.extraHtml ? opt.extraHtml : ''}
   </div>`;
 }
 
@@ -4295,6 +4308,8 @@ function renderDashboardInUseRoll() {
     'ไม่มีชุด Roll ที่กำลังใช้งานอยู่ตอนนี้', 'var(--inuse)', 'var(--inuse-dim)');
   renderDashboardRollStatusCard('dash-roll-ready-list', 'dash-roll-ready-count', 'ready',
     'ไม่มีชุด Roll ที่พร้อมใช้งานตอนนี้', 'var(--green)', 'var(--green-dim)');
+  renderDashboardRollStatusCard('dash-roll-problem-list', 'dash-roll-problem-count', 'problem',
+    'ไม่มีชุด Roll ที่มีปัญหาตอนนี้ (ชุด Roll ไม่ครบ / ไม่พร้อมใช้งาน)', 'var(--amber)', 'var(--amber-dim)');
   // ส่งประเภทงานไปด้วย เพื่อตัดชุดที่วางแผนแต่ง/ขัดไว้แล้วออกจากรายการ "รอ"
   renderDashboardRollStatusCard('dash-roll-waitdress-list', 'dash-roll-waitdress-count', 'waitdress',
     'ไม่มีชุด Roll ที่รอแต่งตอนนี้', 'var(--red)', 'var(--red-dim)', 'cnc');
@@ -4375,7 +4390,9 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
   const el = document.getElementById(listId);
   if (!el) return;
   // เดิมชุดที่วางแผนแต่ง/ขัดไปแล้วถูกซ่อนออกจากการ์ดนี้ — ตอนนี้ยังแสดงอยู่ พร้อมบอกวันที่จะเสร็จไว้ท้ายแถว
-  const entries = getRollColorEntriesByStatus(status);
+  const entries = status === 'problem'
+    ? ['incomplete', 'not-ready'].flatMap(st => getRollColorEntriesByStatus(st).map(e => ({ ...e, status: st })))
+    : getRollColorEntriesByStatus(status);
   const countEl = document.getElementById(countId);
   if (countEl) countEl.textContent = entries.length;
   if (!entries.length) {
@@ -4420,7 +4437,7 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
 
   // ชุดพร้อมใช้งาน: แบ่งกลุ่มตาม Size (ผู้ใช้ขอ 3 ธ.ค. 69) — แถวละ Size · คอลัมน์ Forming/Sizing/TH เรียงตรงกัน
   //   Size = ชื่อชุดตัดหมวดออก เช่น GI 2"x2" (50x50) · เรียง GI ก่อน GS แล้วตามขนาด · จอแคบเรียงบน-ล่างใต้หัว Size
-  if (status === 'ready') {
+  if (status === 'ready' || status === 'problem') {
     const colKeyOf = e => { const c = parseSizeRollName(e.set).category; return buckets[c] ? c : 'อื่นๆ'; };
     // ลำดับ Size ตามทะเบียน Roll (ผู้ใช้ขอ 3 ธ.ค. 69) — กลุ่มขนาดเดียวกับหน้าทะเบียน (rollSetSizeGroupKey)
     //   เรียงตามที่ Size นั้นปรากฏครั้งแรกในรายการ Size Roll · "อื่นๆ" และชื่อที่ไม่อยู่ในทะเบียนไว้ท้าย
@@ -4452,8 +4469,17 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
               return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb) || cmp(a, b);
             })
             // หัวกลุ่มบอก Size แล้ว — ชิปเหลือแค่ชื่อหมวด (Forming/Sizing/TH) ไม่ให้ชื่อยาวตัดบรรทัด
-            .map(e => dashRollInUseChipHtml(e, badgeColor, rowBg, plannedWorkType,
-              { name: parseSizeRollName(e.set).category || e.set })).join('')}</div>`).join('')}
+            .map(e => {
+              if (!e.status) return dashRollInUseChipHtml(e, badgeColor, rowBg, plannedWorkType,
+                { name: parseSizeRollName(e.set).category || e.set });
+              // การ์ดชุดมีปัญหา: ป้าย/พื้นแถวตามสถานะ + ป้ายบอกสถานะท้ายแถว
+              const m = ROLL_COLOR_STATUS_META[e.status] || {};
+              return dashRollInUseChipHtml(e, m.color || badgeColor, m.bg || rowBg, plannedWorkType, {
+                name: parseSizeRollName(e.set).category || e.set,
+                extraHtml: `<span style="margin-left:auto;flex-shrink:0;font-size:11.5px;font-weight:800;white-space:nowrap;padding:2px 9px;border-radius:99px;
+                  background:var(--bg-card);color:${m.color};box-shadow:inset 0 0 0 1px ${m.color};">${escapeHtmlAttr(m.label || e.status)}</span>`,
+              });
+            }).join('')}</div>`).join('')}
           </div>
           </div>`;
       }).join('');
