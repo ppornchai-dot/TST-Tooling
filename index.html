@@ -2598,7 +2598,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.1';
+const APP_BUILD = '2026-12-09.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -20305,7 +20305,7 @@ function renderRollLife() {
 // OD ปัจจุบัน = ช่อง Ø ในทะเบียน (ลูกที่ยังไม่เคยวัดหลังแต่ง ถือเท่า Ø ตั้งต้น — เกณฑ์เดียวกับตารางอายุ)
 // Ø หมดอายุ = ค่ารายลูก (diameterMin) หรือ OD เล็กสุดของเกณฑ์ทั้งชุด (rollMinDiameterInfo)
 // ชุด = Size Roll + ชุดสี ยึดลูกที่เหลือน้อยสุด เพราะถอดเปลี่ยนทั้งชุด
-function rollOdWarnMm() { return 10; }   // ฟังก์ชัน ไม่ใช่ var — กันถูกเรียกก่อนบรรทัดนี้ทำงานตอนบูต
+function rollOdWarnMm() { return 5; }   // ผู้ใช้ขอเปลี่ยนจาก 10 เป็น 5 mm (9 ธ.ค. 69)   // ฟังก์ชัน ไม่ใช่ var — กันถูกเรียกก่อนบรรทัดนี้ทำงานตอนบูต
 function rollOdLifeGroups() {
   const map = new Map();
   toolingData.roll.forEach(roll => {
