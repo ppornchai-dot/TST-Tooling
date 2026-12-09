@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.12';
+const APP_BUILD = '2026-12-09.13';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -2936,6 +2936,7 @@ function closeRollStatusQuickPick() {
 function applyRollStatusQuick(setName, colorKey, status) {
   closeRollStatusQuickPick();
   setRollColorStatusFor(setName, colorKey, status);   // บันทึก + วาดการ์ด/ทะเบียนใหม่ให้เองแล้ว
+  if (status === 'problem') setTimeout(() => editRollSetNote(setName, colorKey, true), 150);
 }
 
 function goToRollSetColor(setName, colorKey) {
@@ -4487,10 +4488,20 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
               const miss = rollSetColorMissing(e.set, e.colorKey);
               const missHtml = miss.length ? `<span style="order:10;flex-basis:100%;font-size:12px;font-weight:800;color:var(--red);"
                   title="${escapeHtmlAttr('ลูกที่ขาด: ' + miss.join(', '))}">ขาด ${escapeHtmlAttr(miss.join(', '))}</span>` : '';
+              // Note ว่ามีปัญหาอะไร (ผู้ใช้ขอ 9 ธ.ค. 69) — ตัวเดียวกับปุ่ม Note ในทะเบียน Roll
+              const note = rollSetNoteFor(e.set, e.colorKey);
+              const noteHtml = note ? `<span style="order:11;flex-basis:100%;font-size:12.5px;font-weight:700;color:var(--amber);"
+                  title="${escapeHtmlAttr('Note: ' + note)}">📝 ${escapeHtmlAttr(note)}</span>`
+                : e.status === 'problem' ? `<span style="order:11;flex-basis:100%;font-size:11.5px;color:var(--text-3);">ยังไม่ได้ใส่ Note ว่ามีปัญหาอะไร</span>` : '';
+              const noteBtn = canEditPlan() ? `<button type="button" class="btn btn-ghost btn-sm"
+                  onclick="event.stopPropagation();${jsCallAttr('editRollSetNote', e.set, e.colorKey)}"
+                  title="${escapeHtmlAttr(note ? 'Note: ' + note + ' — กดเพื่อแก้ไข' : 'ใส่ Note ว่ามีปัญหาอะไร')}"
+                  style="flex-shrink:0;padding:2px 9px;font-size:11px;font-weight:800;background:var(--bg-card);
+                         color:${note ? 'var(--amber)' : 'var(--text-3)'};border-color:${note ? 'var(--amber)' : 'var(--border)'};">📝 Note</button>` : '';
               return dashRollInUseChipHtml(e, m.color || badgeColor, m.bg || rowBg, plannedWorkType, {
                 name: parseSizeRollName(e.set).category || e.set,
-                extraHtml: missHtml + `<span style="margin-left:auto;flex-shrink:0;font-size:11.5px;font-weight:800;white-space:nowrap;padding:2px 9px;border-radius:99px;
-                  background:var(--bg-card);color:${m.color};box-shadow:inset 0 0 0 1px ${m.color};">${escapeHtmlAttr(m.label || e.status)}</span>`,
+                extraHtml: missHtml + noteHtml + `<span style="margin-left:auto;flex-shrink:0;font-size:11.5px;font-weight:800;white-space:nowrap;padding:2px 9px;border-radius:99px;
+                  background:var(--bg-card);color:${m.color};box-shadow:inset 0 0 0 1px ${m.color};">${escapeHtmlAttr(m.label || e.status)}</span>` + noteBtn,
               });
             }).join('')}</div>`).join('')}
           </div>
@@ -20824,13 +20835,14 @@ function rollSetNoteKey(setName, colorKey) {
 function rollSetNoteFor(setName, colorKey) {
   return String(rollSetNote[rollSetNoteKey(setName, colorKey)] || '').trim();
 }
-async function editRollSetNote(setName, colorKey) {
+async function editRollSetNote(setName, colorKey, askProblem) {
   if (!canEditPlan()) return;
   const key = rollSetNoteKey(setName, colorKey);
   const cur = rollSetNoteFor(setName, colorKey);
   const meta = (getSetPalette(setName) || []).find(c => c.key === colorKey);
   const label = setName + (meta ? ' · ' + meta.label : '');
-  const val = await voicePrompt('บันทึกย่อของชุด ' + label + ':', cur || 'พิมพ์ หรือกด 🎤 แล้วพูด');
+  const val = await voicePrompt(askProblem || rollColorStatusFor(setName, colorKey) === 'problem'
+    ? 'ชุด ' + label + ' มีปัญหาอะไร? (Note)' : 'บันทึกย่อของชุด ' + label + ':', 'พิมพ์ หรือกด 🎤 แล้วพูด', cur);
   if (val === null) return;                    // กดยกเลิก — ไม่แตะของเดิม
   const next = String(val).trim();
   withCloudRetry(() => {
@@ -20838,6 +20850,7 @@ async function editRollSetNote(setName, colorKey) {
     else delete rollSetNote[key];              // ล้างข้อความ = ลบบันทึกย่อ
     persistState();
     renderRollSetList();
+    try { renderDashboardInUseRoll(); } catch (e) { /* หน้า Dashboard ยังไม่พร้อม */ }
   });
 }
 const ROLL_NOTE_BTN_W = 42;   // กว้างเท่ากันทั้งปุ่มและที่ว่าง ไม่งั้นแถวที่ไม่มีปุ่มจะเยื้อง
@@ -24452,7 +24465,7 @@ function normalizeSpokenText(s) {
     .replace(/\s{2,}/g, ' ');
 }
 
-function voicePrompt(title, placeholder) {
+function voicePrompt(title, placeholder, initial) {
   return new Promise(resolve => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const overlay = document.createElement('div');
@@ -24472,6 +24485,7 @@ function voicePrompt(title, placeholder) {
       </div>`;
     document.body.appendChild(overlay);
     const input = overlay.querySelector('[data-vp-input]');
+    if (initial) { input.value = initial; setTimeout(() => { try { input.focus(); input.select(); } catch (e) {} }, 0); }
     const micBtn = overlay.querySelector('[data-vp-mic]');
     const hint = overlay.querySelector('[data-vp-hint]');
     let recognition = null;
