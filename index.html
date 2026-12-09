@@ -1205,6 +1205,14 @@ canvas{display:block;}
       <div class="topbar-title" id="page-title">Dashboard</div>
     </div>
     <div class="topbar-actions">
+      <div id="online-users-wrap" style="display:none;position:relative;margin-right:8px;">
+        <button type="button" class="btn btn-ghost btn-sm" id="online-users-btn" onclick="toggleOnlineUsersPanel(event)"
+          style="font-size:12px;font-weight:700;white-space:nowrap;padding:6px 10px;" title="ผู้ที่กำลังเปิดใช้งานระบบอยู่ตอนนี้ (เห็นเฉพาะแอดมิน)">
+          <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:5px;vertical-align:middle;"></span><span id="online-users-count">ออนไลน์ —</span>
+        </button>
+        <div id="online-users-panel" style="display:none;position:fixed;z-index:3500;width:min(340px,calc(100vw - 24px));
+          max-height:60vh;overflow-y:auto;background:var(--bg-panel);border:1px solid var(--border-light);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.18);padding:8px 0;"></div>
+      </div>
       <div id="admin-view-select-wrap" style="display:none;align-items:center;">
         <select class="form-select" id="admin-view-select" onchange="onAdminViewChange()" style="padding:6px 10px;font-size:12px;" title="ดูหน้าจอในมุมมองของสมาชิกทีมคนอื่น">
         </select>
@@ -2590,7 +2598,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-08.4';
+const APP_BUILD = '2026-12-09.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -2647,6 +2655,7 @@ function showPage(id) {
   const titleEl = document.getElementById('page-title');
   if (titleEl && PAGE_META[id]) titleEl.textContent = PAGE_META[id].title;
   currentPage = id;
+  if (typeof presenceTrackSoon === 'function') presenceTrackSoon();
   if (!EMBED_VIEW) try { localStorage.setItem(CURRENT_PAGE_STORAGE_KEY, id); } catch (e) { /* localStorage unavailable — แค่จำหน้าไม่ได้ตอนรีเฟรช ไม่กระทบการใช้งานอื่น */ }
   // ออกจากหน้าวางแผนแล้วเลิกโหมดลบด้วย กันสถานะค้างไว้จนกลับมาเจอแถบแดงโดยไม่รู้ว่ามาจากไหน
   if (id !== 'plan' && planDeleteMode) cancelPlanDeleteMode();
@@ -27505,6 +27514,7 @@ function loginAs(user) {
   document.getElementById('login-overlay').classList.add('hidden');
   applyRoleUI();
   showPage(defaultPageForRole(effectiveRole()));
+  presenceTrackSoon();
   if (cloudSyncReady) { sawFillDefaultGrindTimes(); sawAutoPlanKick(); sqAutoPlanKick(); recordUserDevice(); }   // ล็อกอินหลังโหลดข้อมูลเสร็จ — เติมเวลาลับคมที่ว่าง + วางแผนใบเลื่อย/ชุด SQ ที่ถอดแล้วตอนนี้เลย + จดจอที่ใช้
 }
 
@@ -27564,9 +27574,116 @@ function closeDeviceViewFrame() {
   if (el) el.remove();
 }
 
+// ─── ผู้ที่กำลังใช้งานระบบอยู่ (ผู้ใช้ขอ 9 ธ.ค. 69) ───────────────────────────────────
+// ใช้ Supabase Realtime Presence — ทุกเครื่องที่ล็อกอินอยู่ประกาศตัวผ่านช่อง websocket เดิม
+// ไม่เขียนลงฐานข้อมูล ไม่ดึงข้อมูลเป็นรอบๆ · ปิดแท็บ/เน็ตหลุด = หายจากรายการเองภายในไม่กี่วินาที
+// ทุกเครื่องประกาศตัว แต่ "เห็นรายการ" เฉพาะแอดมินตัวจริง (ไม่ใช่ตอนกดดูเป็นคนอื่น ก็ยังเห็น เพราะเป็นแอดมิน)
+var PRESENCE_TAB_ID = 'tab-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+var PRESENCE_SINCE = new Date().toISOString();
+var presenceChannel = null, presenceReady = false, presenceTrackTimer = null;
+function startPresence() {
+  if (presenceChannel || EMBED_VIEW || !supabaseClient) return;
+  try {
+    presenceChannel = supabaseClient.channel('tst-presence', { config: { presence: { key: PRESENCE_TAB_ID } } });
+    presenceChannel
+      .on('presence', { event: 'sync' }, () => { try { renderOnlineUsers(); } catch (e) {} })
+      .subscribe(status => {
+        presenceReady = status === 'SUBSCRIBED';
+        if (presenceReady) presenceTrackNow();
+      });
+    document.addEventListener('visibilitychange', presenceTrackSoon);
+  } catch (e) { presenceChannel = null; }
+}
+// ประกาศสถานะของเครื่องนี้ใหม่ (ล็อกอิน/ออก/เปลี่ยนหน้า/สลับแท็บ) — รวบหลายครั้งติดกันเป็นครั้งเดียว
+function presenceTrackSoon() {
+  clearTimeout(presenceTrackTimer);
+  presenceTrackTimer = setTimeout(presenceTrackNow, 400);
+}
+function presenceTrackNow() {
+  if (!presenceChannel || !presenceReady) return;
+  try {
+    if (!currentUser || !currentUser.name) { presenceChannel.untrack(); return; }
+    presenceChannel.track({
+      name: currentUser.name, role: currentUser.role || '',
+      page: currentPage, device: currentDeviceInfo().kind,
+      active: !document.hidden, since: PRESENCE_SINCE, at: new Date().toISOString(),
+    });
+  } catch (e) { /* ประกาศไม่ได้ก็ไม่กระทบการใช้งาน */ }
+}
+// รวมแท็บของคนเดียวกันเป็นแถวเดียว
+function onlineUsersList() {
+  if (!presenceChannel) return [];
+  let st = {};
+  try { st = presenceChannel.presenceState() || {}; } catch (e) { st = {}; }
+  const by = new Map();
+  Object.values(st).forEach(arr => (arr || []).forEach(p => {
+    if (!p || !p.name) return;
+    const g = by.get(p.name) || { name: p.name, role: p.role, tabs: [] };
+    g.tabs.push(p);
+    by.set(p.name, g);
+  }));
+  return [...by.values()].map(g => {
+    g.tabs.sort((a, b) => (b.active === true) - (a.active === true) || String(b.at || '').localeCompare(String(a.at || '')));
+    g.main = g.tabs[0];
+    g.active = g.tabs.some(t => t.active);
+    g.since = g.tabs.map(t => t.since || '').filter(Boolean).sort()[0] || '';
+    return g;
+  }).sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name, 'th'));
+}
+function renderOnlineUsers() {
+  const wrap = document.getElementById('online-users-wrap');
+  if (!wrap) return;
+  const show = !EMBED_VIEW && !!currentUser && currentUser.role === 'admin' && !!presenceChannel;
+  wrap.style.display = show ? '' : 'none';
+  if (!show) return;
+  const list = onlineUsersList();
+  const cnt = document.getElementById('online-users-count');
+  if (cnt) cnt.textContent = 'ออนไลน์ ' + list.length + ' คน';
+  const panel = document.getElementById('online-users-panel');
+  if (!panel || panel.style.display === 'none') return;
+  const hhmm = iso => { const d = new Date(iso); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const devIcon = k => k === 'phone' ? '📱' : k === 'tablet' ? '📲' : '💻';
+  panel.innerHTML = `<div style="padding:4px 14px 8px;font-size:12px;font-weight:800;color:var(--text-2);border-bottom:1px solid var(--border-light);">
+      ผู้ที่กำลังใช้งานอยู่ตอนนี้ · ${list.length} คน</div>`
+    + (list.length ? list.map(g => {
+      const m = g.main || {};
+      const page = (PAGE_META[m.page] || {}).title || m.page || '—';
+      const me = currentUser && g.name === currentUser.name;
+      return `<div style="display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border-light);${g.active ? '' : 'opacity:.6;'}">
+        <span style="width:9px;height:9px;border-radius:50%;flex-shrink:0;background:${g.active ? 'var(--green)' : 'var(--amber)'};"
+          title="${g.active ? 'เปิดหน้าจออยู่' : 'เปิดแอปค้างไว้ แต่ไม่ได้อยู่ที่หน้าจอนี้'}"></span>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:13px;font-weight:800;color:var(--text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlAttr(g.name)}${me ? ' <span style="font-weight:600;color:var(--text-3);">(คุณ)</span>' : ''}</div>
+          <div style="font-size:11.5px;color:var(--text-3);">${escapeHtmlAttr(roleLabel(g.role))} · ${devIcon(m.device)} หน้า ${escapeHtmlAttr(page)}${g.tabs.length > 1 ? ' · เปิด ' + g.tabs.length + ' จอ' : ''}${g.active ? '' : ' · พักหน้าจอ'}</div>
+        </div>
+        <span style="font-size:11px;color:var(--text-3);white-space:nowrap;" title="เปิดแอปตั้งแต่">ตั้งแต่ ${escapeHtmlAttr(hhmm(g.since))}</span>
+      </div>`;
+    }).join('') : '<div class="muted" style="padding:10px 14px;font-size:12.5px;">ยังไม่มีข้อมูล (กำลังเชื่อมต่อ)</div>');
+}
+function toggleOnlineUsersPanel(ev) {
+  if (ev) ev.stopPropagation();
+  const panel = document.getElementById('online-users-panel');
+  if (!panel) return;
+  // แถบหัวเป็นชั้นซ้อนของตัวเอง กล่องที่อยู่ข้างในจึงถูกเมนูซ้ายบัง — ย้ายไปไว้ที่ body
+  if (panel.parentElement !== document.body) document.body.appendChild(panel);
+  panel.style.display = panel.style.display === 'none' ? '' : 'none';
+  if (panel.style.display !== 'none') {
+    const r = document.getElementById('online-users-btn').getBoundingClientRect();
+    const w = Math.min(340, innerWidth - 24);
+    panel.style.top = Math.round(r.bottom + 6) + 'px';
+    panel.style.left = Math.round(Math.max(12, Math.min(r.right - w, innerWidth - w - 12))) + 'px';
+  }
+  renderOnlineUsers();
+}
+document.addEventListener('click', e => {
+  const panel = document.getElementById('online-users-panel');
+  if (panel && panel.style.display !== 'none' && !e.target.closest('#online-users-wrap') && !e.target.closest('#online-users-panel')) panel.style.display = 'none';
+});
 function logoutUser() {
   currentUser = null;
   adminViewAsName = null;
+  presenceTrackSoon();
+  try { renderOnlineUsers(); } catch (e) {}
   try { localStorage.removeItem(AUTH_STORAGE_KEY); } catch (e) { /* localStorage unavailable */ }
   renderLoginOptions();
   document.getElementById('login-overlay').classList.remove('hidden');
@@ -27618,6 +27735,7 @@ function applyRoleUI() {
     ? `Admin · มุมมอง: ${roleLabel(role)}`
     : roleLabel(currentUser.role);
 
+  try { renderOnlineUsers(); } catch (e) { /* ปุ่มผู้ใช้งานออนไลน์พังก็ไม่ให้กระทบส่วนอื่น */ }
   const viewSelectWrap = document.getElementById('admin-view-select-wrap');
   if (viewSelectWrap) {
     if (currentUser.role === 'admin') {
@@ -27823,6 +27941,7 @@ async function initCloudSync() {
       })
       .subscribe();
     subscribeProdEvents();
+    startPresence();
   } catch (e) {
     // ดึงครั้งแรกไม่สำเร็จ (เน็ตมือถือสะดุด, เบราว์เซอร์ใน LINE, Supabase ตอบช้า)
     // ถ้าไม่ลองใหม่ หน้าจอจะค้างอยู่กับข้อมูลตั้งต้นจนกว่าผู้ใช้จะรีเฟรชเอง — ดูเหมือนข้อมูลหาย
