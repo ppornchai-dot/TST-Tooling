@@ -164,6 +164,10 @@ body{
 .inuse-pick-pulse{animation:inusePickPulse 1.3s ease-in-out infinite;}
 @keyframes inusePickPulse{0%,100%{box-shadow:0 0 0 0 rgba(232,151,30,.0);}50%{box-shadow:0 0 0 4px rgba(232,151,30,.45);}}
 @media (prefers-reduced-motion: reduce){.inuse-pick-pulse{animation:none;box-shadow:0 0 0 3px rgba(232,151,30,.45);}}
+/* ช่องเลือกสถานะของชุดที่ถูกปลด — กรอบเรืองแสงกะพริบ ให้เห็นว่าต้องเลือกตรงนี้ (ผู้ใช้ขอ 9 ธ.ค. 69) */
+.status-pick-glow{border:2px solid var(--accent) !important;animation:statusPickGlow 1.4s ease-in-out infinite;}
+@keyframes statusPickGlow{0%,100%{box-shadow:0 0 0 2px rgba(37,99,235,.25),0 0 6px 1px rgba(37,99,235,.25);}50%{box-shadow:0 0 0 4px rgba(37,99,235,.55),0 0 16px 5px rgba(37,99,235,.55);}}
+@media (prefers-reduced-motion: reduce){.status-pick-glow{animation:none;box-shadow:0 0 0 3px rgba(37,99,235,.45),0 0 10px 3px rgba(37,99,235,.4);}}
 .nav-badge{
   margin-left:auto;
   background:var(--red);color:#fff;
@@ -2598,7 +2602,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.2';
+const APP_BUILD = '2026-12-09.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5469,7 +5473,7 @@ function renderReleasedStatusList() {
         <div style="font-size:11px;color:var(--text-2);line-height:1.6;margin-top:2px;">${weightLine}</div>
         ${advice ? `<div style="font-size:11px;line-height:1.5;">${advice}</div>` : ''}
       </span>
-      <select class="form-select" id="released-status-${i}" style="width:150px;flex-shrink:0;">
+      <select class="form-select status-pick-glow" id="released-status-${i}" style="width:150px;flex-shrink:0;font-weight:700;">
         ${Object.entries(ROLL_COLOR_STATUS_META).filter(([k]) => k !== 'inuse').map(([k, meta]) =>
           `<option value="${k}"${k === (picked[i] || RELEASED_DEFAULT_STATUS) ? ' selected' : ''}
             style="background:${meta.optBg};color:${meta.color};font-weight:700;">${escapeHtmlAttr(meta.label)}</option>`).join('')}
