@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-09.15';
+const APP_BUILD = '2026-12-10.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4725,7 +4725,81 @@ function rollAutoFlowWork() {
       }
     });
   });
-  return { advance, plan };
+  // ชุด SQ ไม่จำกัดแค่วันทำงานก่อนหน้า — ทุกงานแต่งที่ CNC ตั้งแต่วันเปิดใช้ต้องได้งานขัด
+  // (ผู้ใช้ขอ 10 ธ.ค. 69 "เริ่มจากงานนี้เลย" = GI 4"x4" ชุดที่ 2 แต่งจบ 9 ธ.ค. — ขึ้นเวอร์ชันช้าไปวันเดียวก็ต้องไม่หลุด)
+  return { advance, plan, sqPolish: sqCncPolishWork(SQ_CNC_POLISH_FROM) };
+}
+// ─── ชุด Roll SQ ที่แต่งที่ CNC: แต่งเสร็จ → วางแผนขัด Roll ต่อให้เองทุกครั้ง (ผู้ใช้ขอ 10 ธ.ค. 69) ───────────
+// ทำในรอบเดียวกับชุด Roll เดินงานต่อเอง (rollAutoFlowNow) · ชุดละครั้งต่อรอบแต่ง — จดไว้ที่งานแต่ง CNC (autoPolishDone)
+//   ลบงานขัดทิ้งเองแล้วไม่สร้างซ้ำ · มีงานขัดของชุดนี้ค้างอยู่แล้ว (วางเอง) = ไม่วางซ้อน
+// วางทุกชิ้นที่อยู่ในงานแต่งรอบนี้ (ไม่เอาชิ้นที่ยกเลิกใช้งาน) · ต่อท้ายคิวงานขัด Roll เริ่มไม่ก่อนตอนนี้
+// เวลาขัดต่อชิ้น: ทะเบียน Roll SQ ไม่มีช่องเวลาขัด → นาทีต่อชิ้นของงานขัดล่าสุดของขนาดเดียวกัน ไม่เคยมี = 30 นาที (ผู้ใช้เลือก)
+// สถานะชุดในทะเบียนค้าง "กำลังแต่ง" จนขัดเสร็จครบ แล้วจึงกลับเป็นพร้อมใช้งาน (ผู้ใช้เลือก · ดู sqSetReadyAfterDressDone)
+const SQ_CNC_POLISH_FROM = '2026-12-09';   // วันที่เริ่มย้ายงานแต่ง SQ ไป CNC ได้
+const SQ_CNC_POLISH_DEFAULT_MIN = 30;
+function sqCncPolishMinutesFor(sizeSq) {
+  const size = String(sizeSq || '').trim();
+  let best = null;
+  (planTasks || []).forEach(t => {
+    if (!t || t.workType !== 'polish' || t.otherWork || t.splitGroupId || !isSqPlanSet(t.rollSet)) return;
+    const head = ((toolingData || {}).sq || []).find(r => sqSetKey(r) === sqPlanSetKeyOf(t.rollSet));
+    if (!head || String(head.sizeSq || '').trim() !== size) return;
+    const scoped = getMatchingRollsForPlan(t.rollSet, null);
+    const mins = (t.rollIds || []).map(i => pieceMinutesOfTask(t, i, scoped)).filter(v => v > 0);
+    if (!mins.length) return;
+    const k = (t.date || '') + ' ' + (t.startTime || '') + ' ' + t.id;
+    if (!best || k > best.k) best = { k, min: Math.max(...mins) };
+  });
+  return best ? best.min : SQ_CNC_POLISH_DEFAULT_MIN;
+}
+// ชุด SQ ที่งานแต่งที่ CNC (ตั้งแต่วันเปิดใช้) จบครบทุกใบแล้ว และมีใบที่ยังไม่ได้วางขัดต่อ (ยังไม่จด autoPolishDone)
+function sqCncPolishWork(from) {
+  const bySet = new Map();
+  (planTasks || []).forEach(t => {
+    if (!t || t.otherWork || t.workType !== 'cnc' || !isSqPlanSet(t.rollSet)) return;
+    if (taskDisplayDate(t) < SQ_CNC_POLISH_FROM) return;
+    if (!bySet.has(t.rollSet)) bySet.set(t.rollSet, []);
+    bySet.get(t.rollSet).push(t);
+  });
+  const out = [];
+  bySet.forEach((tasks, setName) => {
+    if (tasks.some(t => planTaskProgressState(t) !== 'done')) return;   // ยังแต่งไม่ครบชุด
+    const fresh = tasks.filter(t => !t.autoPolishDone && taskDisplayDate(t) >= from);
+    if (fresh.length) out.push({ setName, tasks: fresh });
+  });
+  return out;
+}
+// วางแผนขัดให้ชุดเหล่านี้ (เรียกภายใน withCloudRetry ของ rollAutoFlowNow) — คืนรายการงานที่วางได้ รูปแบบเดียวกับ made
+function sqCncPolishPlan(list) {
+  const made = [];
+  (list || []).forEach(x => {
+    const k = sqPlanSetKeyOf(x.setName);
+    x.tasks.forEach(t => { t.autoPolishDone = true; });   // จดไว้แม้วางไม่ได้ — ไม่ต้องลองซ้ำทุกครั้งที่วาดหน้า
+    const head = (toolingData.sq || []).find(r => sqSetKey(r) === k);
+    let at = null;
+    const hasPolish = sqDressOpenTasks(x.setName, 'polish').length > 0;
+    if (head && !hasPolish) {
+      const rolls = getMatchingRollsForPlan(x.setName, null);
+      const want = new Set();
+      x.tasks.forEach(t => (t.rollIds || []).forEach(i => want.add(i)));
+      const ids = [...want].filter(i => rolls[i] && !toolingRetired(rolls[i])).sort((a, b) => a - b);
+      const per = sqCncPolishMinutesFor(head.sizeSq);
+      at = ids.length ? planAutoTaskAtQueueEnd('polish', x.setName, ids, ids.map(i => rolls[i]), ids.map(() => per), true, true, null) : null;
+      if (at) made.push({ e: { set: planSetLabel(x.setName), colorLabel: '' }, wt: 'polish', verb: 'ขัด', n: ids.length, ...at });
+    }
+    if (head && (hasPolish || at)) {
+      // ชุดที่ถูกปลดเป็นพร้อมใช้ไปแล้ว (แต่งเสร็จก่อนมีกติกานี้ / เครื่องที่ยังเปิดโค้ดเก่า) — ตั้งกลับเป็นกำลังแต่งจนขัดเสร็จ
+      // ระบบผลิตบอกว่าอยู่บนเครื่อง หรือสถานะอื่นที่ตั้งเอง (ไม่พร้อมใช้งาน ฯลฯ) ไม่แตะ
+      if (!prodSqLiveFor(k) && (!sqSetStatus[k] || sqSetStatus[k] === 'waitdress')) {
+        sqSetStatus[k] = 'dressing';
+        sqSetStatusAt[k] = new Date().toISOString();
+      }
+    } else if (['waitdress', 'dressing'].includes(sqSetStatusFor(k)) && !sqSetPlanState(k)) {
+      delete sqSetStatus[k];   // วางขัดไม่ได้ — ปลดเป็นพร้อมใช้งานตามเดิม ไม่ให้ค้างกำลังแต่ง
+      delete sqSetStatusAt[k];
+    }
+  });
+  return made;
 }
 // ─── เวลาถอด Roll (ผู้ใช้ขอ 4 ธ.ค. 69: วันนั้นไม่มีงานอื่น ให้เริ่มงานที่เวลาถอด Roll) ─────────────
 // ระบบผลิตไม่ได้ส่งเวลาถอด Roll มาเหมือนใบเลื่อย/Roll SQ — อนุมานจากยอดผลิต:
@@ -4780,7 +4854,7 @@ function planTasksEndMs(taskIds) {
   return max;
 }
 let rollAutoFlowFgWait = false;
-const rollAutoFlowHasWork = () => { const w = rollAutoFlowWork(); return !!(w.advance.length || w.plan.length); };
+const rollAutoFlowHasWork = () => { const w = rollAutoFlowWork(); return !!(w.advance.length || w.plan.length || w.sqPolish.length); };
 let rollAutoFlowTimer = null;
 function rollAutoFlowKick(delayMs) {
   if (typeof cloudSyncReady === 'undefined' || !cloudSyncReady || EMBED_VIEW) return;
@@ -4808,7 +4882,7 @@ function rollAutoFlowNow() {
   withCloudRetry(() => {
     // คิดใหม่บนข้อมูลล่าสุดทุกครั้ง (รอบทำซ้ำหลังชนกับเครื่องอื่น อาจมีคนทำไปแล้ว)
     let w = rollAutoFlowWork();
-    if (!w.advance.length && !w.plan.length) return 'noop';
+    if (!w.advance.length && !w.plan.length && !w.sqPolish.length) return 'noop';
     const moved = [];
     w.advance.forEach(x => {
       const k = x.e.set + '|' + x.e.colorKey;
@@ -4835,6 +4909,8 @@ function rollAutoFlowNow() {
         x.rolls.forEach(r => { r[x.cfg.mark] = x.token; });   // จดไว้แม้วางไม่ได้ — ไม่ต้องลองซ้ำทุกครั้งที่วาดหน้า
         if (at) made.push({ e: x.e, wt: x.wt, verb: x.cfg.verb, n: ids.length, ...at });
       });
+    // ชุด Roll SQ ที่แต่งที่ CNC เสร็จ → ขัด Roll ต่อ (ต่อท้ายงานขัดที่เพิ่งวางของชุด Roll ในรอบนี้)
+    made.push(...sqCncPolishPlan(w.sqPolish));
     let shown = made;
     if (made.length) {
       autoFixPlanSequencing();
@@ -4858,7 +4934,7 @@ function showRollAutoFlowNotice(moved, made) {
   el.id = 'roll-autoflow-notice';
   el.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:3000;max-width:min(380px,calc(100vw - 32px));background:var(--bg-surface);'
     + 'border:2px solid var(--green);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px 14px;font-size:13px;color:var(--text-1);';
-  const name = e => escapeHtmlAttr(e.set + ' · ' + e.colorLabel);
+  const name = e => escapeHtmlAttr(e.set + (e.colorLabel ? ' · ' + e.colorLabel : ''));
   el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;font-weight:800;color:var(--green);margin-bottom:4px;">
       ชุด Roll — ระบบทำต่อให้อัตโนมัติ<button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="this.closest('#roll-autoflow-notice').remove()">✕</button></div>
     <div style="line-height:1.6;">
@@ -6761,14 +6837,22 @@ function sqDressTasksUnstarted(tasks) {
 function dashSqPlanEntry(e, inSqCard) {
   if (!e || e.insert || !isSqPlanSet(e.set)) return e;
   const h = (toolingData.sq || []).find(r => sqSetKey(r) === sqPlanSetKeyOf(e.set)) || null;
-  const cm = sqColorMeta(h && h.color);
+  // ถูกเรียกตั้งแต่ตอนบูต (initDashboard วาดการ์ด CNC/ขัด Roll จากข้อมูลในเครื่อง) ก่อน SQ_COLORS ถูกประกาศ
+  // ชนแล้ว initDashboard ตายกลางทาง — ใช้ชื่อขนาดไปก่อน รอบวาดหลังซิงก์จะได้ชื่อเต็ม (กติกาเดียวกับ planSetLabel)
+  let cm;
+  try { cm = sqColorMeta(h && h.color); if (h) sqSetOrdinalLabel(h); }
+  catch (err) { return { ...e, planSet: e.set, set: 'Roll SQ ' + (h ? String(h.sizeSq || '').trim() : ''), colorLabel: '', actionHtml: '' }; }
   const out = { ...e, planSet: e.set,
     set: (inSqCard === true ? '' : 'Roll SQ ') + (h ? String(h.sizeSq || '').trim() + ' ' + sqSetOrdinalLabel(h) : 'ชุดที่ถูกลบไปแล้ว'),
     colorLabel: h ? cm.label : '', dot: cm.dot };
-  out.actionHtml = sqMoveTagHtml(out);
+  out.actionHtml = sqMoveTagHtml(out, inSqCard === true);
   return out;
 }
-function sqMoveTagHtml(e) {
+function sqMoveTagHtml(e, inSqCard) {
+  // งานขัดต่อจาก CNC: ป้ายเฉพาะในการ์ดของ Roll SQ (การ์ดชุด Roll กำลังขัดเป็นงานขัดอยู่แล้ว ไม่ต้องบอกซ้ำ)
+  if (e.workType === 'polish') return !inSqCard ? '' : `<span style="flex-shrink:0;font-size:11px;font-weight:800;padding:1px 8px;border-radius:99px;
+      background:var(--purple-dim);color:var(--purple);box-shadow:inset 0 0 0 1px var(--purple);white-space:nowrap;"
+      title="ชุด Roll SQ นี้แต่งที่ CNC เสร็จแล้ว — ขัด Roll ต่อ (อยู่ในคิวงานขัด Roll)">ขัด Roll</span>`;
   const atCnc = e.workType === 'cnc';
   const tag = atCnc ? `<span style="flex-shrink:0;font-size:11px;font-weight:800;padding:1px 8px;border-radius:99px;
       background:var(--accent-glow);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);white-space:nowrap;"
@@ -6831,8 +6915,10 @@ function dashSqWorkingCardHtml(sets) {
   const accent = 'var(--amber)', accentBg = 'var(--amber-dim)';
   // งานแต่งชุด SQ ที่ย้ายไปทำที่ CNC ยังขึ้นในการ์ดนี้ (มีป้าย "แต่งที่ CNC") — หน้างาน SQ ต้องรู้ว่าชุดไปอยู่ไหน
   const sqOfCnc = list => list.filter(e => !e.insert && isSqPlanSet(e.set));
-  const planned = getWorkingRollEntries('sq').concat(sqOfCnc(getWorkingRollEntries('cnc')))
-    .concat(dashDoneTodayEntries('sq'), sqOfCnc(dashDoneTodayEntries('cnc'))).map(e => dashSqPlanEntry(e, true));
+  // + งานขัด Roll ที่ระบบวางต่อให้หลังแต่งที่ CNC เสร็จ (ชุดยังกำลังแต่งจนขัดเสร็จ — ไม่งั้นขึ้นซ้ำเป็น "ไม่มีในแผน")
+  const planned = getWorkingRollEntries('sq').concat(sqOfCnc(getWorkingRollEntries('cnc')), sqOfCnc(getWorkingRollEntries('polish')))
+    .concat(dashDoneTodayEntries('sq'), sqOfCnc(dashDoneTodayEntries('cnc')), sqOfCnc(dashDoneTodayEntries('polish')))
+    .map(e => dashSqPlanEntry(e, true));
   const plannedSets = new Set(planned.map(e => e.planSet).filter(Boolean));
   const manual = (sets || []).filter(st => st[0] && !prodSqLiveFor(sqSetKey(st[0]))
     && sqSetStatusFor(sqSetKey(st[0])) === 'dressing' && !plannedSets.has(sqPlanSetNameOf(st[0])))
@@ -24545,7 +24631,9 @@ function setPieceStatusForChain(taskId, rollIdx, patch) {
 // (เดิมค้าง "รอแต่ง" ต้องไปเปลี่ยนเองทีละชุด — ชุดที่แต่งเสร็จแล้วจึงยังขึ้นในการ์ดรอแต่ง)
 // ยังมีงานแต่งชุดนี้ค้างอยู่ในแผนอีกใบ = ยังไม่ปลด · สถานะอื่น (กำลังใช้งาน/ไม่พร้อมใช้) ไม่แตะ
 function sqSetReadyAfterDressDone(t) {
-  if (!t || t.otherWork || !isSqPlanSet(t.rollSet)) return;   // แต่งที่ CNC ก็ปลดสถานะเหมือนกัน
+  if (!t || t.otherWork || !isSqPlanSet(t.rollSet)) return;
+  // แต่งที่ CNC เสร็จ → ยังไม่ปลด ระบบวางแผนขัด Roll ต่อให้ (sqCncPolishPlan) แล้วปลดตอนงานขัดเสร็จครบ (ผู้ใช้ขอ 10 ธ.ค. 69)
+  if (t.workType === 'cnc' && taskDisplayDate(t) >= SQ_CNC_POLISH_FROM) return;
   const k = sqPlanSetKeyOf(t.rollSet);
   if (!['waitdress', 'dressing'].includes(sqSetStatusFor(k))) return;
   if (sqSetPlanState(k)) return;
