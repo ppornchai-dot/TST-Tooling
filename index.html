@@ -2275,10 +2275,10 @@ canvas{display:block;}
         <div class="table-wrap table-wrap-sticky">
           <table>
             <thead>
-              <tr><th>วันที่</th><th>ประเภทงาน</th><th>Tooling</th><th>รายละเอียด</th><th>ผู้ดำเนินการ</th><th>เวลาทำงาน</th><th>ผล</th></tr>
+              <tr><th>วันที่</th><th>ประเภทงาน</th><th>Tooling</th><th>เครื่องผลิต</th><th>รายละเอียด</th><th>ผู้ดำเนินการ</th><th>เวลาทำงาน</th><th>ผล</th></tr>
             </thead>
             <tbody id="tbody-history">
-              <tr><td colspan="7" style="padding:32px;text-align:center;color:var(--text-3);">ยังไม่มีประวัติการทำงาน</td></tr>
+              <tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text-3);">ยังไม่มีประวัติการทำงาน</td></tr>
             </tbody>
           </table>
         </div>
@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.3';
+const APP_BUILD = '2026-12-10.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -26116,8 +26116,10 @@ function collectHistoryRecords() {
           typeLabel: planWorkTypeShortLabel(t.workType),
           // Roll SQ / ใบเลื่อย / มีดสลิตเตอร์ เก็บชื่อชุดเป็นคีย์ภายใน (เช่น SQ:SQS-…) — แปลงเป็นชื่อที่อ่านได้ก่อนแสดง
           // ลับคมใบเลื่อย: ช่อง Tooling บอกเครื่องที่ใบนี้ใช้งาน (ตามทะเบียน) แทน "ใบเลื่อย (ทั้งทะเบียน)" (ผู้ใช้ขอ 20 พ.ย. 69)
-          tooling: t.workType === 'saw' ? (roll && sawMachineOf(roll) ? 'เครื่อง ' + sawMachineOf(roll) : 'ยังไม่ระบุเครื่อง')
+          // ลับคมใบเลื่อย: ช่อง Tooling = รหัสใบ · เครื่องที่ใบนี้ใช้งานย้ายไปช่อง "เครื่องผลิต" (ผู้ใช้ขอ 10 ธ.ค. 69)
+          tooling: t.workType === 'saw' ? (roll ? String(roll.id || roll.name || '—') : '—')
             : `${t.rollSet ? planSetLabel(t.rollSet) : '—'}${t.rollColor ? ' — ' + planRollColorLabel(t) : ''}`,
+          machine: t.workType === 'saw' ? (roll && sawMachineOf(roll) ? 'เครื่อง ' + sawMachineOf(roll) : 'ยังไม่ระบุเครื่อง') : '',
           detail: (roll ? roll.name : 'ชิ้นที่ ' + (idxNum + 1)) + (seq >= 0 && order.length ? ` (ชิ้นที่ ${seq + 1}/${order.length})` : ''),
           // ลับคมใบเลื่อย: ความหนาใบ (ตามทะเบียน) ไว้แสดงข้างรหัส (ผู้ใช้ขอ 1 ธ.ค. 69)
           sawThick: t.workType === 'saw' && roll ? sawThickLabel(roll) || null : null,
@@ -26162,14 +26164,15 @@ function collectHistoryRecords() {
   // typeKey 'sawprob' อยู่ในแท็บ "ลับคมใบเลื่อย" ด้วย (ดู historyTypeMatches) ไม่นับเป็นชั่วโมงทำงาน
   (sawProblemLog || []).forEach(e => {
     if (!e || !e.date) return;
-    const tooling = 'ใบเลื่อย ' + (e.sawId || '—') + (e.machine ? ' · เครื่อง ' + e.machine : '');
+    const tooling = e.sawId || '—';
+    const machine = e.machine ? 'เครื่อง ' + e.machine : 'ยังไม่ระบุเครื่อง';
     const symptom = e.note ? e.note : 'ยังไม่ระบุอาการ';
     const push = (date, time, who, fixed) => {
       const sk = historyShiftKeyForTime(time, 'saw') || 'unknown';
       records.push({
         date, wo: fixed ? 'แก้ปัญหา' : 'แจ้งปัญหา', typeKey: 'sawprob',
         typeLabel: fixed ? 'ใบเลื่อย · แก้ปัญหาแล้ว' : 'ใบเลื่อยมีปัญหา',
-        tooling, detail: (fixed ? 'อาการ: ' : '⚠ ') + symptom,
+        tooling, machine, detail: (fixed ? 'อาการ: ' : '⚠ ') + symptom,
         who: who || '—', hours: null, minutes: null, startTime: null, endTime: null,
         result: fixed ? 'แก้แล้ว' : 'มีปัญหา', resultChip: fixed ? 'chip-green' : 'chip-amber',
         resultNote: fixed
@@ -26460,7 +26463,7 @@ function renderHistoryCalendar(records, fromIso, toIso, typeKey) {
       // ใบเลื่อยมีปัญหา — บรรทัดเดียวบอกรหัสใบ · กดแล้วกรองตารางเฉพาะวันนั้น (ไม่มีรายชิ้น/OD ให้เปิดดู)
       if (g.typeKey === 'sawprob') {
         const ids = [...new Set(g.items.map(x => x.sawId).filter(Boolean))];
-        const tip = g.items.map(x => x.tooling + ' — ' + x.result + ' · ' + x.detail).join('\n');
+        const tip = g.items.map(x => 'ใบเลื่อย ' + x.tooling + (x.machine ? ' · ' + x.machine : '') + ' — ' + x.result + ' · ' + x.detail).join('\n');
         return `<div title="${escapeHtmlAttr(tip + '\nกดเพื่อดูในตารางด้านล่าง')}"
           style="display:flex;align-items:center;gap:4px;font-size:10.5px;line-height:1.45;margin-top:2px;padding:0 2px;margin-left:-2px;margin-right:-2px;">
           <span style="font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;line-height:1.6;flex-shrink:0;background:${meta.color};color:#fff;">${meta.icon}</span>
@@ -26588,7 +26591,7 @@ function renderHistory() {
   const inScope = all.filter(r => {
     if (fromIso && r.date < fromIso) return false;
     if (toIso && r.date > toIso) return false;
-    if (search && !`${r.wo} ${r.tooling} ${r.detail} ${r.who}`.toLowerCase().includes(search)) return false;
+    if (search && !`${r.wo} ${r.tooling} ${r.machine || ""} ${r.detail} ${r.who}`.toLowerCase().includes(search)) return false;
     return true;
   });
   document.querySelectorAll('.history-type-count').forEach(el => {
@@ -26600,14 +26603,14 @@ function renderHistory() {
   // ปฏิทินใช้ตัวกรองประเภทงาน/คำค้นหาเดียวกับตาราง แต่ไม่กรองช่วงวันที่ — มันมีปุ่มเลือกเดือนของตัวเอง
   // ถ้ากรองด้วย ตอนกดเลือกวันเดียวปฏิทินจะว่างทั้งเดือนเหลือวันเดียว กดวันอื่นต่อไม่ได้
   renderHistoryCalendar(all.filter(r => historyTypeMatches(r, typeFilter)
-    && (!search || `${r.wo} ${r.tooling} ${r.detail} ${r.who}`.toLowerCase().includes(search))), fromIso, toIso, typeFilter);
+    && (!search || `${r.wo} ${r.tooling} ${r.machine || ""} ${r.detail} ${r.who}`.toLowerCase().includes(search))), fromIso, toIso, typeFilter);
 
   const records = all.filter(r => {
     if (fromIso && r.date < fromIso) return false;
     if (toIso && r.date > toIso) return false;
     if (!historyTypeMatches(r, typeFilter)) return false;
     // รวม detail (ชื่อ Roll รายชิ้น) ในการค้นหาด้วย — เป็นสิ่งที่ค้นบ่อยที่สุดหลังเปลี่ยนประวัติเป็นรายชิ้น
-    if (search && !`${r.wo} ${r.tooling} ${r.detail} ${r.who}`.toLowerCase().includes(search)) return false;
+    if (search && !`${r.wo} ${r.tooling} ${r.machine || ""} ${r.detail} ${r.who}`.toLowerCase().includes(search)) return false;
     return true;
   });
 
@@ -26618,6 +26621,7 @@ function renderHistory() {
       <td class="muted">${escapeHtmlAttr(fmtDateThai(parseISODate(r.date)))}</td>
       <td>${escapeHtmlAttr(r.typeLabel)}</td>
       <td>${escapeHtmlAttr(r.tooling)}</td>
+      <td class="muted" style="white-space:nowrap;">${escapeHtmlAttr(r.machine || '—')}</td>
       <td>${escapeHtmlAttr(r.detail)}${r.sawThick ? ` <span style="font-size:11px;font-weight:800;padding:0 7px;border-radius:99px;white-space:nowrap;
         background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${sawInspectHistHtml(r)}${r.measuredSize ? odCompareHtml(r.measuredSize, r.registryDiameter, r.rollSetName, r.odStandard) : ''}</td>
       <td class="muted">${escapeHtmlAttr(r.who)}</td>
@@ -26629,7 +26633,7 @@ function renderHistory() {
   const dayHeader = (dateIso, list) => {
     const hrs = list.reduce((s, x) => s + (x.hours || 0), 0);
     // หัวข้อวันเป็นแค่ตัวคั่น ไม่กดได้ — เลือกช่วงวันที่ดูได้จากช่อง "จากวันที่/ถึงวันที่" ด้านบน
-    return `<tr><td colspan="7" style="background:var(--bg-panel);padding:11px 12px;border-top:2px solid var(--text-1);">
+    return `<tr><td colspan="8" style="background:var(--bg-panel);padding:11px 12px;border-top:2px solid var(--text-1);">
       <span style="display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:800;color:var(--text-1);">
         <span style="width:10px;height:10px;border-radius:50%;background:var(--text-1);"></span>${escapeHtmlAttr(fmtDateThai(parseISODate(dateIso)))}
       </span>
@@ -26644,7 +26648,7 @@ function renderHistory() {
     // กลุ่ม OT ช่วงเวลาคิดจากประเภทงานในกลุ่ม และไม่ต้องติดป้าย OT ซ้ำ เพราะตัวกลุ่มคือช่วง OT อยู่แล้ว
     const rangeText = isOt ? historyOtRangeText(shiftKey, list) : m.range;
     const otText = isOt ? '' : plannedOtRangeText(shiftKey, (list[0] || {}).date, new Set(list.map(x => x.typeKey)));
-    return `<tr><td colspan="7" style="background:${m.bg};padding:6px 12px;border-left:4px solid ${m.color};">
+    return `<tr><td colspan="8" style="background:${m.bg};padding:6px 12px;border-left:4px solid ${m.color};">
       <span style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:${m.color};">
         <span style="width:8px;height:8px;border-radius:50%;background:${m.color};"></span>${escapeHtmlAttr(m.label)}
         ${rangeText ? `<span style="font-weight:600;opacity:.8;">${escapeHtmlAttr(rangeText)}</span>` : ''}
@@ -26673,7 +26677,7 @@ function renderHistory() {
   const grinderHeader = (n, list) => {
     const c = n ? sawGrinderColor(n) : 'var(--text-3)';
     const mcs = n ? sawGrinderMachines(n) : [];
-    return `<tr><td colspan="7" style="background:${n ? sawGrinderBg(n) : 'var(--bg-panel)'};padding:5px 12px 5px 26px;border-left:4px solid ${c};">
+    return `<tr><td colspan="8" style="background:${n ? sawGrinderBg(n) : 'var(--bg-panel)'};padding:5px 12px 5px 26px;border-left:4px solid ${c};">
       <span style="font-size:12.5px;font-weight:800;color:${c};">⚙ ${n ? 'เครื่องลับ ' + n : 'ไม่ระบุเครื่องลับ'}</span>${
         mcs.length ? ` <span style="font-size:11.5px;font-weight:600;color:var(--text-3);">ใบของ ${escapeHtmlAttr(mcs.join(', '))}</span>` : ''}
       <span style="float:right;font-size:11px;font-weight:700;color:${c};">${list.length.toLocaleString()} รายการ</span>
@@ -26697,7 +26701,7 @@ function renderHistory() {
     }
     html += rowHtml(r);
   });
-  tbody.innerHTML = html || `<tr><td colspan="7" style="padding:32px;text-align:center;color:var(--text-3);">ไม่พบประวัติการทำงานตามเงื่อนไขที่เลือก</td></tr>`;
+  tbody.innerHTML = html || `<tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text-3);">ไม่พบประวัติการทำงานตามเงื่อนไขที่เลือก</td></tr>`;
 
   // ตัวหารนับเฉพาะประเภทที่บทบาทนี้เห็นได้ ไม่งั้นช่างจะเห็น "แสดง 10 จาก 19" ทั้งที่อีก 9 รายการไม่ใช่ของตัวเองและเข้าถึงไม่ได้
   const totalVisible = forcedType ? all.filter(r => historyTypeMatches(r, forcedType)).length : all.length;
