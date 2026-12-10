@@ -2266,7 +2266,7 @@ canvas{display:block;}
         <input type="date" class="form-input" id="history-date-to" style="width:150px;flex:0 0 auto;" onchange="renderHistory()">
         <div class="search-bar" style="flex:1;margin-bottom:0;">
           <svg width="14" height="14" fill="none" stroke="var(--text-3)" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="text" id="history-search" placeholder="ค้นหา WO / Tooling / ชื่อ Roll / ผู้ดำเนินการ..." oninput="renderHistory()">
+          <input type="text" id="history-search" placeholder="ค้นหา Tooling / ชื่อ Roll / ผู้ดำเนินการ..." oninput="renderHistory()">
         </div>
       </div>
 
@@ -2275,10 +2275,10 @@ canvas{display:block;}
         <div class="table-wrap table-wrap-sticky">
           <table>
             <thead>
-              <tr><th>วันที่</th><th>WO No.</th><th>ประเภทงาน</th><th>Tooling</th><th>รายละเอียด</th><th>ผู้ดำเนินการ</th><th>เวลาทำงาน</th><th>ผล</th></tr>
+              <tr><th>วันที่</th><th>ประเภทงาน</th><th>Tooling</th><th>รายละเอียด</th><th>ผู้ดำเนินการ</th><th>เวลาทำงาน</th><th>ผล</th></tr>
             </thead>
             <tbody id="tbody-history">
-              <tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text-3);">ยังไม่มีประวัติการทำงาน</td></tr>
+              <tr><td colspan="7" style="padding:32px;text-align:center;color:var(--text-3);">ยังไม่มีประวัติการทำงาน</td></tr>
             </tbody>
           </table>
         </div>
@@ -2364,10 +2364,10 @@ canvas{display:block;}
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>ลำดับ</th><th>WO No.</th><th>ประเภทงาน</th><th>Tooling</th><th>สาเหตุค้าง</th><th>ผู้รับผิดชอบ</th><th>กำหนดเดิม</th><th>ค้างมา</th><th>ความสำคัญ</th><th>สถานะ</th></tr>
+              <tr><th>ลำดับ</th><th>ประเภทงาน</th><th>Tooling</th><th>สาเหตุค้าง</th><th>ผู้รับผิดชอบ</th><th>กำหนดเดิม</th><th>ค้างมา</th><th>ความสำคัญ</th><th>สถานะ</th></tr>
             </thead>
             <tbody id="tbody-pending">
-              <tr><td colspan="10" style="padding:32px;text-align:center;color:var(--text-3);">ไม่มีงานค้าง</td></tr>
+              <tr><td colspan="9" style="padding:32px;text-align:center;color:var(--text-3);">ไม่มีงานค้าง</td></tr>
             </tbody>
           </table>
         </div>
@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.2';
+const APP_BUILD = '2026-12-10.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -15587,7 +15587,7 @@ function openPlanTaskModal(mode, taskId, presetDate, presetShift) {
     if (task && canEditPlan()) {
       delBtn.style.display = '';
       delBtn.textContent = '🗑 ลบงานนี้';
-      delBtn.title = 'ลบงาน ' + task.id + ' ออกจากแผน';
+      delBtn.title = 'ลบงานนี้ออกจากแผน';
       delBtn.onclick = () => { if (deletePlanTask(task.id)) closeModal(); };
     } else {
       delBtn.style.display = 'none';
@@ -26010,7 +26010,7 @@ function historyPieceOutcome(dateIso, task, rollIdx, entry) {
   const owning = taskDisplayDate(task);
   if (owning !== dateIso) {
     const later = pieceEntryFor(owning, task.id, rollIdx);
-    return { key: 'moved', note: 'งาน ' + task.id + ' ถูกวางแผนใหม่เป็นวันที่ ' + fmtDateThai(parseISODate(owning))
+    return { key: 'moved', note: 'งานนี้ถูกวางแผนใหม่เป็นวันที่ ' + fmtDateThai(parseISODate(owning))
       + ' — บันทึกนี้เป็นของรอบก่อนย้าย' + (later.status === 'done' ? ' (ชิ้นนี้ทำเสร็จแล้วในวันที่ย้ายไป)' : '') };
   }
   if (dateIso < dailyTodayIso()) {
@@ -26319,9 +26319,7 @@ function openHistoryCalDetail(iso, typeKey, setName, colorKey, grinder) {
   const doneCount = list.filter(r => r.result === 'สำเร็จ').length;
   const minText = m => m == null ? '—' : Math.round(m).toLocaleString() + ' นาที';
 
-  // ชุดเดียวกันในวันเดียวอาจมาจากงานตามแผนมากกว่าหนึ่งใบ (เช่นวางเป็น 2 รอบ)
-  // เลข "ชิ้นที่ 1/4" จะซ้ำกันสองครั้ง จึงกำกับเลขใบงานไว้เฉพาะตอนที่มีมากกว่าใบเดียว
-  const multiWo = new Set(list.map(r => r.wo)).size > 1;
+  // ไม่แสดงเลข WO (PT-xxxx) ในหน้าใดเลย (ผู้ใช้ขอ 10 ธ.ค. 69) — เดิมกำกับไว้ใต้ชื่อชิ้นตอนชุดเดียวกันมีหลายใบในวันเดียว
   const rows = list.map(r => {
     const act = actualOf(r);
     // ช้ากว่าแผนเกิน 20% = ขึ้นสีเหลือง เร็วกว่า = เขียว — ไว้กวาดตาหาชิ้นที่กินเวลาผิดปกติ
@@ -26329,8 +26327,7 @@ function openHistoryCalDetail(iso, typeKey, setName, colorKey, grinder) {
     const actColor = ratio == null ? 'var(--text-2)' : (ratio > 1.2 ? 'var(--amber)' : (ratio < 0.8 ? 'var(--green)' : 'var(--text-2)'));
     return `<tr>
       <td style="font-weight:700;color:var(--text-1);">${escapeHtmlAttr(r.detail)}${r.sawThick ? ` <span style="font-size:11px;font-weight:800;padding:0 7px;border-radius:99px;white-space:nowrap;
-        background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${sawInspectHistHtml(r)}${
-        multiWo ? `<div class="muted" style="font-size:10.5px;font-weight:400;margin-top:2px;">${escapeHtmlAttr(r.wo)}</div>` : ''}</td>
+        background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${sawInspectHistHtml(r)}</td>
       <td><span class="chip ${r.resultChip || 'chip-green'}">${escapeHtmlAttr(r.result)}</span>${
         r.resultNote ? `<div class="muted" style="font-size:10.5px;font-weight:400;margin-top:3px;line-height:1.4;">${escapeHtmlAttr(r.resultNote)}</div>` : ''}</td>
       <td class="muted" style="white-space:nowrap;">${escapeHtmlAttr(r.startTime || '—')} – ${escapeHtmlAttr(r.endTime || '—')}</td>
@@ -26619,7 +26616,6 @@ function renderHistory() {
   const rowHtml = r => `
     <tr>
       <td class="muted">${escapeHtmlAttr(fmtDateThai(parseISODate(r.date)))}</td>
-      <td class="muted">${escapeHtmlAttr(r.wo)}</td>
       <td>${escapeHtmlAttr(r.typeLabel)}</td>
       <td>${escapeHtmlAttr(r.tooling)}</td>
       <td>${escapeHtmlAttr(r.detail)}${r.sawThick ? ` <span style="font-size:11px;font-weight:800;padding:0 7px;border-radius:99px;white-space:nowrap;
@@ -26633,7 +26629,7 @@ function renderHistory() {
   const dayHeader = (dateIso, list) => {
     const hrs = list.reduce((s, x) => s + (x.hours || 0), 0);
     // หัวข้อวันเป็นแค่ตัวคั่น ไม่กดได้ — เลือกช่วงวันที่ดูได้จากช่อง "จากวันที่/ถึงวันที่" ด้านบน
-    return `<tr><td colspan="8" style="background:var(--bg-panel);padding:11px 12px;border-top:2px solid var(--text-1);">
+    return `<tr><td colspan="7" style="background:var(--bg-panel);padding:11px 12px;border-top:2px solid var(--text-1);">
       <span style="display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:800;color:var(--text-1);">
         <span style="width:10px;height:10px;border-radius:50%;background:var(--text-1);"></span>${escapeHtmlAttr(fmtDateThai(parseISODate(dateIso)))}
       </span>
@@ -26648,7 +26644,7 @@ function renderHistory() {
     // กลุ่ม OT ช่วงเวลาคิดจากประเภทงานในกลุ่ม และไม่ต้องติดป้าย OT ซ้ำ เพราะตัวกลุ่มคือช่วง OT อยู่แล้ว
     const rangeText = isOt ? historyOtRangeText(shiftKey, list) : m.range;
     const otText = isOt ? '' : plannedOtRangeText(shiftKey, (list[0] || {}).date, new Set(list.map(x => x.typeKey)));
-    return `<tr><td colspan="8" style="background:${m.bg};padding:6px 12px;border-left:4px solid ${m.color};">
+    return `<tr><td colspan="7" style="background:${m.bg};padding:6px 12px;border-left:4px solid ${m.color};">
       <span style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:${m.color};">
         <span style="width:8px;height:8px;border-radius:50%;background:${m.color};"></span>${escapeHtmlAttr(m.label)}
         ${rangeText ? `<span style="font-weight:600;opacity:.8;">${escapeHtmlAttr(rangeText)}</span>` : ''}
@@ -26677,7 +26673,7 @@ function renderHistory() {
   const grinderHeader = (n, list) => {
     const c = n ? sawGrinderColor(n) : 'var(--text-3)';
     const mcs = n ? sawGrinderMachines(n) : [];
-    return `<tr><td colspan="8" style="background:${n ? sawGrinderBg(n) : 'var(--bg-panel)'};padding:5px 12px 5px 26px;border-left:4px solid ${c};">
+    return `<tr><td colspan="7" style="background:${n ? sawGrinderBg(n) : 'var(--bg-panel)'};padding:5px 12px 5px 26px;border-left:4px solid ${c};">
       <span style="font-size:12.5px;font-weight:800;color:${c};">⚙ ${n ? 'เครื่องลับ ' + n : 'ไม่ระบุเครื่องลับ'}</span>${
         mcs.length ? ` <span style="font-size:11.5px;font-weight:600;color:var(--text-3);">ใบของ ${escapeHtmlAttr(mcs.join(', '))}</span>` : ''}
       <span style="float:right;font-size:11px;font-weight:700;color:${c};">${list.length.toLocaleString()} รายการ</span>
@@ -26701,7 +26697,7 @@ function renderHistory() {
     }
     html += rowHtml(r);
   });
-  tbody.innerHTML = html || `<tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text-3);">ไม่พบประวัติการทำงานตามเงื่อนไขที่เลือก</td></tr>`;
+  tbody.innerHTML = html || `<tr><td colspan="7" style="padding:32px;text-align:center;color:var(--text-3);">ไม่พบประวัติการทำงานตามเงื่อนไขที่เลือก</td></tr>`;
 
   // ตัวหารนับเฉพาะประเภทที่บทบาทนี้เห็นได้ ไม่งั้นช่างจะเห็น "แสดง 10 จาก 19" ทั้งที่อีก 9 รายการไม่ใช่ของตัวเองและเข้าถึงไม่ได้
   const totalVisible = forcedType ? all.filter(r => historyTypeMatches(r, forcedType)).length : all.length;
@@ -26823,7 +26819,6 @@ function renderPending() {
   tbody.innerHTML = records.map((r, i) => `
     <tr class="overdue-row">
       <td class="muted">${i + 1}</td>
-      <td class="muted">${escapeHtmlAttr(r.wo)}</td>
       <td>${escapeHtmlAttr(r.typeLabel)}</td>
       <td>${escapeHtmlAttr(r.tooling)}</td>
       <td>${escapeHtmlAttr(r.reason)}</td>
@@ -26832,7 +26827,7 @@ function renderPending() {
       <td><span style="color:var(--red);font-weight:700;">${escapeHtmlAttr(r.overdueLabel)}</span></td>
       <td><span class="prio prio-${r.priority === 'สูง' ? 'high' : r.priority === 'กลาง' ? 'med' : 'low'}">● ${escapeHtmlAttr(r.priority)}</span></td>
       <td><span class="chip chip-red">เกินกำหนด</span></td>
-    </tr>`).join('') || `<tr><td colspan="10" style="padding:32px;text-align:center;color:var(--text-3);">ไม่มีงานค้าง</td></tr>`;
+    </tr>`).join('') || `<tr><td colspan="9" style="padding:32px;text-align:center;color:var(--text-3);">ไม่มีงานค้าง</td></tr>`;
 
   const allOverdue = everyOverdue.filter(inTab);
   document.getElementById('pending-kpi-overdue').textContent = allOverdue.length;
