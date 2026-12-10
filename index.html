@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.5';
+const APP_BUILD = '2026-12-10.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5822,7 +5822,17 @@ function dashWhoAdd(set, name) { const n = String(name || '').trim(); if (n && n
 // เวลาของชุดที่กำลังทำ แบบเดียวกับการ์ดใบเลื่อย (ผู้ใช้ขอ 4 ธ.ค. 69): "เริ่ม 10:30 · กำลังทำ 23 นาที · แผน 45 นาที"
 //   ยึดชิ้นที่กดเริ่มก่อนสุดในบรรดาชิ้นที่ยังไม่จบ (R/L ของ Roll SQ ทำพร้อมกัน — นับครั้งเดียว)
 //   มีชิ้นที่ทำอยู่ = ตัวนับเดินเอง (daily-run-min) · พักงานทุกชิ้น = นับถึงตอนกดพัก · แผน = นาทีรวมของงานตามแผนในกลุ่ม
-function dashRunTimeHtml(runPieces, planMin) {
+// ช่วงเวลาตามแผนของกลุ่ม "08:00 – 10:00" (ผู้ใช้ขอ 10 ธ.ค. 69) — จบคนละวันกับวันเริ่ม ใส่วันที่หน้าเวลาจบ
+const dashHHMM = s => { const m = /^(\d{1,2}):(\d{2})/.exec(String(s || '')); return m ? m[1].padStart(2, '0') + ':' + m[2] : null; };
+function dashPlanRangeText(from, to) {
+  if (!from || !to) return '';
+  return from.time + ' – ' + (to.date !== from.date ? fmtDateThaiShort(parseISODate(to.date)) + ' ' : '') + to.time;
+}
+function dashPlanText(planMin, range) {
+  if (!planMin && !range) return '';
+  return 'แผน ' + (range ? range + (planMin ? ' (' + fmtHrMinTh(planMin) + ')' : '') : fmtHrMinTh(planMin));
+}
+function dashRunTimeHtml(runPieces, planMin, planRange) {
   if (!runPieces || !runPieces.length) return '';
   const withAt = runPieces.map(x => ({ ...x, at: pieceStartMs(x.t, x.entry) })).filter(x => x.at != null);
   if (!withAt.length) return '';
@@ -5838,7 +5848,8 @@ function dashRunTimeHtml(runPieces, planMin) {
       - (pick.entry.pausedAt ? pauseWorkMinutes(pick.t, pick.entry.pausedAt, nowHHMM(), Date.now()) || 0 : 0);
     if (w >= 0 && w <= DAILY_RUN_MIN_MAX) parts.push('<b>ทำแล้ว ' + escapeHtmlAttr(fmtHrMinTh(w)) + ' (พักงาน)</b>');
   }
-  if (planMin) parts.push(escapeHtmlAttr('แผน ' + fmtHrMinTh(planMin)));
+  const plan = dashPlanText(planMin, planRange);
+  if (plan) parts.push(escapeHtmlAttr(plan));
   return parts.join(' · ');
 }
 function getWorkingRollEntries(workType) {
@@ -5907,6 +5918,11 @@ function getWorkingRollEntries(workType) {
     });
     dashWhoAdd(e.whoSet, dashTaskWorkerName(t));
     e.planMin += Number(t.totalTime) || 0;
+    // เริ่มเร็วสุด – จบช้าสุดตามแผนของงานในกลุ่ม
+    const ps = dashHHMM(t.startTime), pe = dashHHMM(t.endTime);
+    if (ps && t.date && (!e.planFrom || t.date + ' ' + ps < e.planFrom.date + ' ' + e.planFrom.time)) e.planFrom = { date: t.date, time: ps };
+    const ped = t.endDate || t.date;
+    if (pe && ped && (!e.planTo || ped + ' ' + pe > e.planTo.date + ' ' + e.planTo.time)) e.planTo = { date: ped, time: pe };
     e.total = e.ids.size; e.done = e.doneIds.size;
     e.dates.add(d);
     // เก็บงานตามแผนที่ยุบมารวมกันไว้ด้วย เพื่อให้กดจาก Dashboard แล้วเด้งไปหางานนั้นได้
@@ -5938,7 +5954,10 @@ function getWorkingRollEntries(workType) {
   return [...byKey.values()].map(e => {
     // กดแล้วไปที่งานของวันแรกสุดในกลุ่ม (งานที่ต้องจัดการก่อน)
     const first = e.tasks.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] || null;
-    return { ...e, who: [...e.whoSet], runHtml: dashRunTimeHtml(e.runPieces, e.planMin), firstDate: [...e.dates].sort()[0], dayCount: e.dates.size,
+    // ยังไม่มีชิ้นที่กดเริ่ม (รอทำ/ค้าง) ก็บอกช่วงเวลาตามแผนด้วย
+    const range = dashPlanRangeText(e.planFrom, e.planTo);
+    const runHtml = dashRunTimeHtml(e.runPieces, e.planMin, range) || escapeHtmlAttr(dashPlanText(e.planMin, range));
+    return { ...e, who: [...e.whoSet], runHtml, firstDate: [...e.dates].sort()[0], dayCount: e.dates.size,
              taskId: first && first.id, taskDate: first && first.date, workType: first && first.workType };
   })
     .concat(inserts)
