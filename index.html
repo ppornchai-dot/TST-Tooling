@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.10';
+const APP_BUILD = '2026-12-10.11';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5096,9 +5096,46 @@ function syncRollSizeChangeQueue(dateIso) {
     rollSizeChangeQueue = rollSizeChangeQueue.filter(e => runNow.get(e.machine + '|' + e.category) === e.fgKey);
   }
   rollSizeChangeQueue = rollSizeChangeQueue.filter(e => !sizeChangeEntryResolved(e));
+  // จำไว้ว่าจอนี้เห็นอะไรค้างจากยอดผลิตล่าสุด — ใช้กันคิวหายเพราะข้อมูลของเครื่องอื่นเขียนทับ (ดู restoreSizeChangeQueue)
+  sizeChangeSeen = rollSizeChangeQueue.map(e => Object.assign({}, e));
   const changed = JSON.stringify(rollSizeChangeQueue) !== before;
-  if (changed) persistState();
+  if (changed) {
+    // เขียนชนกับเครื่องอื่น → ระบบดึงข้อมูลของเครื่องนั้นลงมาทับ (ซึ่งยังไม่มีรายการนี้) แล้วเรียกตัวนี้ซ้ำ
+    setCloudReapply(() => restoreSizeChangeQueue() ? undefined : 'noop');
+    persistState();
+  }
   return changed;
+}
+
+// รายการที่จอนี้ตรวจพบเองจากยอดผลิตล่าสุด และยังไม่ได้เลือกจริง
+// (อาการเดิม 10 ธ.ค. 69: P2 เปลี่ยนเป็น GS 1-1/2" จอนี้เด้งถาม แต่ตอนบันทึกมีเครื่องอื่นที่ยังไม่ได้เช็ค
+//  เขียนแทรกด้วยคิวว่าง ข้อมูลนั้นทับคิวของจอนี้ → หน้าต่างปิดเองพร้อมขึ้นว่า "มีคนเลือกครบแล้ว"
+//  ทั้งที่ยังไม่มีใครเลือก แล้วรอบเช็คถัดไปก็เด้งถามใหม่)
+let sizeChangeSeen = [];
+function sizeChangeSeenPending() {
+  const run = (fgRunningCache[toISODate(new Date())] || {}).latestByMachine;
+  sizeChangeSeen = sizeChangeSeen.filter(e => {
+    if (sizeChangeEntryResolved(e)) return false;              // เลือกแล้วจริง
+    if (!run) return true;                                       // ไม่รู้ว่าตอนนี้เดินอะไร — เก็บไว้ก่อน
+    const r = run[e.machine];
+    return !!(r && r.fgKey && expectedFgKeyForCategory(r.fgKey, e.category) === e.fgKey);
+  });
+  return sizeChangeSeen;
+}
+// ใส่รายการที่จอนี้เห็นแต่หายไปจากคิวกลับเข้าไป — คืนจำนวนที่ใส่กลับ
+function restoreSizeChangeQueue() {
+  let added = 0;
+  sizeChangeSeenPending().forEach(e => {
+    if (rollSizeChangeQueue.some(q => q.machine === e.machine && q.category === e.category)) return;
+    rollSizeChangeQueue.push(Object.assign({}, e));
+    added++;
+  });
+  if (!added) return 0;
+  persistState();
+  renderDashboardSizeChangeAlert();
+  const ov = document.getElementById('inuse-picker-overlay');
+  if (ov && ov.classList.contains('open')) renderInUseRollPicker();
+  return added;
 }
 
 // เรียงตามเครื่องแล้วตามหมวด ให้อ่านเป็นชุดเดียวกันทุกที่
@@ -28290,6 +28327,11 @@ function autoCloseResolvedSizePrompt() {
   const rel = document.getElementById('released-status-overlay');
   if (rel && rel.classList.contains('open')) return;
   if (rollSizeChangeQueue.some(e => !sizeChangeEntryResolved(e))) return;
+  // คิวว่างไม่ได้แปลว่ามีคนเลือกแล้ว — อาจถูกข้อมูลของเครื่องอื่นที่ยังไม่ได้เช็คเขียนทับ ต้องเลือกจริงจึงปิด
+  if (sizeChangeSeenPending().length) {
+    if (!cloudWriteInFlight && !cloudWritePending) restoreSizeChangeQueue();
+    return;
+  }
   inUsePickerForPrompt = false;
   closeInUseRollPicker();
   showPlainToast('มีคนเลือกชุด Roll ที่กำลังใช้งานครบแล้ว — ปิดหน้าต่างให้อัตโนมัติ');
@@ -28306,6 +28348,8 @@ function showPlainToast(msg) {
 function refreshAfterCloudUpdate() {
   try { checkSawInspectProblemPopups(); } catch (e) { /* ป็อปอัพแจ้งเตือนพังก็ไม่ให้กระทบการวาดหน้า */ }
   try { autoCloseResolvedSizePrompt(); } catch (e) { /* ปิดไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
+  // กำลังเขียนอยู่ = อยู่ในทางแก้ชน ตัวทำซ้ำของ syncRollSizeChangeQueue ใส่กลับให้เอง
+  try { if (canEditPlan() && cloudSyncReady && !cloudWriteInFlight && !cloudWritePending) restoreSizeChangeQueue(); } catch (e) { /* ไม่ให้กระทบการวาดหน้า */ }
   renderTeamGrid();
   renderProdBlock();
   showPage(currentPage);
