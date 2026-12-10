@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.9';
+const APP_BUILD = '2026-12-10.10';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -26564,9 +26564,9 @@ function renderHistoryCalendar(records, fromIso, toIso, typeKey) {
         title="${escapeHtmlAttr((isToday ? 'วันนี้ — ' : '') + (holidayName ? 'วันหยุด: ' + holidayName + ' — ' : '')
           + (list.length ? list.length + ' ชิ้น' : 'ไม่มีประวัติ') + ' — กดเพื่อดูเฉพาะวันนี้ในตารางด้านล่าง')}"
         style="min-height:74px;min-width:0;overflow:hidden;padding:6px 7px;border-radius:6px;cursor:pointer;
-               border:1px solid ${picked ? 'var(--accent)' : 'var(--border-light)'};
-               ${isOff ? 'background:var(--dayoff-bg);' : (picked || isToday ? 'background:var(--accent-glow);' : '')}
-               ${picked ? 'box-shadow:inset 0 0 0 2px var(--accent);' : (inRange ? 'box-shadow:inset 0 -3px 0 var(--accent-glow);' : '')}">
+               border:1px solid ${picked ? 'var(--amber)' : 'var(--border-light)'};
+               ${isOff ? 'background:var(--dayoff-bg);' : (picked ? 'background:var(--amber-dim);' : (isToday ? 'background:var(--accent-glow);' : ''))}
+               ${picked ? 'box-shadow:inset 0 0 0 ' + (isToday ? 5 : 2) + 'px var(--amber);' : (inRange ? 'box-shadow:inset 0 -3px 0 var(--accent-glow);' : '')}">
       <div style="display:flex;align-items:center;gap:5px;">
         <strong style="font-size:12px;${isToday ? 'color:var(--accent);' : ''}">${d}</strong>
         ${isToday ? '<span class="today-badge">วันนี้</span>' : ''}
