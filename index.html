@@ -2275,7 +2275,7 @@ canvas{display:block;}
         <div class="table-wrap table-wrap-sticky">
           <table>
             <thead>
-              <tr><th>วันที่</th><th>WO No.</th><th>ประเภทงาน</th><th>Tooling</th><th>รายละเอียด</th><th>ผู้ดำเนินการ</th><th>ชั่วโมงทำงาน</th><th>ผล</th></tr>
+              <tr><th>วันที่</th><th>WO No.</th><th>ประเภทงาน</th><th>Tooling</th><th>รายละเอียด</th><th>ผู้ดำเนินการ</th><th>เวลาทำงาน</th><th>ผล</th></tr>
             </thead>
             <tbody id="tbody-history">
               <tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text-3);">ยังไม่มีประวัติการทำงาน</td></tr>
@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.1';
+const APP_BUILD = '2026-12-10.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -26086,6 +26086,19 @@ function collectHistoryRecords() {
       const scoped = getMatchingRollsForPlan(t.rollSet, t.rollColor);
       const field = PLAN_WORKTYPE_META[t.workType].field;
       const order = t.rollIds || [];
+      // เวลาเริ่ม–จบตามแผนของแต่ละชิ้น (ไว้โชว์บรรทัด "แผนงาน" เทียบกับ "ทำจริง" — ผู้ใช้ขอ 10 ธ.ค. 69)
+      // ลำดับเดียวกับ planTaskPieceBreakdown: rollIds ที่ยังหาชิ้นในทะเบียนเจอ
+      let planRangeOf = null;
+      const planRangeFor = idxNum => {
+        if (!planRangeOf) {
+          planRangeOf = new Map();
+          try {
+            const bd = planTaskPieceBreakdown(t);
+            order.filter(i => scoped[i]).forEach((i, k) => { if (bd[k]) planRangeOf.set(i, bd[k].range || {}); });
+          } catch (e) { /* คำนวณไม่ได้ก็โชว์แค่นาทีตามแผน */ }
+        }
+        return planRangeOf.get(idxNum) || {};
+      };
       Object.keys(byTask[taskId]).forEach(rollIdx => {
         const entry = pieceEntryFor(dateIso, taskId, rollIdx);
         const outcome = historyPieceOutcome(dateIso, t, rollIdx, entry);
@@ -26130,6 +26143,8 @@ function collectHistoryRecords() {
           // ถ้านับทั้งสองที่ ยอด "ชม." ของวันเดิมจะบวมขึ้นจากงานที่ไม่ได้ทำในวันนั้น
           hours: (outcome.key === 'moved' || !minutes) ? null : Math.round((minutes / 60) * 10) / 10,
           minutes: (outcome.key === 'moved' || !minutes) ? null : minutes,
+          planStart: planRangeFor(idxNum).startTime || null,
+          planEnd: planRangeFor(idxNum).endTime || null,
           startTime: entry.startTime || null,
           endTime: entry.endTime || null,
           // นาทีที่ลงมือจริง — ไม่นับพักเที่ยง/นอกเวลางาน/วันหยุด และหักที่กดพักงาน (เกณฑ์เดียวกับหน้างานประจำวัน)
@@ -26610,7 +26625,7 @@ function renderHistory() {
       <td>${escapeHtmlAttr(r.detail)}${r.sawThick ? ` <span style="font-size:11px;font-weight:800;padding:0 7px;border-radius:99px;white-space:nowrap;
         background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${sawInspectHistHtml(r)}${r.measuredSize ? odCompareHtml(r.measuredSize, r.registryDiameter, r.rollSetName, r.odStandard) : ''}</td>
       <td class="muted">${escapeHtmlAttr(r.who)}</td>
-      <td class="muted">${r.hours != null ? `<div style="white-space:nowrap;"><span style="color:var(--text-3);font-weight:600;font-size:10.5px;">Standard</span> ` + r.hours + ' ชม.' + (r.minutes != null ? ' (' + Math.round(r.minutes).toLocaleString() + ' นาที)' : '') + '</div>' : '—'}${(r.startTime || r.endTime) ? `<div style="font-size:11px;white-space:nowrap;"><span style="color:var(--text-3);font-weight:600;font-size:10.5px;">ทำจริง</span> ${escapeHtmlAttr(r.startTime || '—')} – ${escapeHtmlAttr(r.endTime || '—')}${(() => { const mm = actualMinutesBetween(r.startTime, r.endTime); return mm == null ? '' : ` <span style="color:var(--text-2);font-weight:700;">(${mm.toLocaleString()} นาที)</span>`; })()}</div>` : ''}</td>
+      <td class="muted">${r.minutes != null ? `<div style="font-size:11px;white-space:nowrap;"><span style="color:var(--text-3);font-weight:600;font-size:10.5px;">แผนงาน</span> ${(r.planStart || r.planEnd) ? escapeHtmlAttr(r.planStart || '—') + ' – ' + escapeHtmlAttr(r.planEnd || '—') + ' ' : ''}<span style="color:var(--text-2);font-weight:700;">(${Math.round(r.minutes).toLocaleString()} นาที)</span></div>` : '—'}${(r.startTime || r.endTime) ? `<div style="font-size:11px;white-space:nowrap;"><span style="color:var(--text-3);font-weight:600;font-size:10.5px;">ทำจริง</span> ${escapeHtmlAttr(r.startTime || '—')} – ${escapeHtmlAttr(r.endTime || '—')}${(() => { const mm = actualMinutesBetween(r.startTime, r.endTime); return mm == null ? '' : ` <span style="color:var(--text-2);font-weight:700;">(${mm.toLocaleString()} นาที)</span>`; })()}</div>` : ''}</td>
       <td><span class="chip ${r.resultChip || 'chip-green'}"${r.resultNote ? ` title="${escapeHtmlAttr(r.resultNote)}"` : ''}>${escapeHtmlAttr(r.result)}</span>${
         r.resultNote ? `<div class="muted" style="font-size:10.5px;font-weight:400;margin-top:3px;max-width:190px;line-height:1.4;">${escapeHtmlAttr(r.resultNote)}</div>` : ''}</td>
     </tr>`;
