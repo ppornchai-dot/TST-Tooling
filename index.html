@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.11';
+const APP_BUILD = '2026-12-10.12';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4821,18 +4821,13 @@ function rollRemovedAtFor(setName, colorKey) {
   }));
   return best || null;
 }
-// จุดเริ่มที่ส่งให้ planAutoTaskAtQueueEnd: เวลาถอด Roll แต่ไม่ก่อนต้นกะของวันทำงานนี้ (ถอดเมื่อวาน = เริ่มต้นกะวันนี้)
-//   คิวของวันนั้นมีงานเลยเวลาถอดไปแล้ว → ต่อท้ายคิว (กติกาเดิมของ planAutoTaskAtQueueEnd)
-//   งานขัดของชุดที่รอบนี้มีงานแต่ง → ขัดได้หลังแต่งเสร็จ ไม่ใช่ตอนถอด — ใช้ "ตอนนี้" ตามเดิม (สถานะเพิ่งเปลี่ยนเป็นรอขัด)
-//   ไม่รู้เวลาถอด (ดึงยอดผลิตไม่ได้) → ใช้ "ตอนนี้" ตามเดิม
+// จุดเริ่มที่ส่งให้ planAutoTaskAtQueueEnd = "ตอนนี้" คือเวลาที่ถอด Roll ในระบบ (สถานะเพิ่งเปลี่ยนเป็นรอขัด/รอแต่ง)
+//   คิวมีงานเลยเวลานี้ไปแล้ว → ต่อท้ายคิว · ไม่มี → เริ่มตอนนี้เลย (กติกาของ planAutoTaskAtQueueEnd)
+// เดิม (4 ธ.ค. 69) ใช้เวลาล็อตสุดท้ายของขนาดนั้นที่เครื่องนั้นเป็นเวลาถอด แต่ล็อตสุดท้ายมักเก่ากว่าตอนถอดจริงหลายชั่วโมง
+// งานจึงไปวางไว้ในเวลาที่ผ่านมาแล้ว (เจอจริง 10 ธ.ค. 69: ถอด GS 2"x1" Sizing จาก P2 ราว 15:00
+//  แต่งานขัดไปเริ่ม 11:19 ตามล็อตสุดท้าย) — ผู้ใช้ขอให้ใช้เวลาปัจจุบันที่ถอด Roll แทน
 function rollAutoPlanAnchor(x) {
-  if (x.wt === 'polish' && rollRoundTasks(x.e.set, x.e.colorKey, 'cnc').length) return true;
-  const rem = rollRemovedAtFor(x.e.set, x.e.colorKey);
-  if (!rem) return true;
-  const day = parseISODate(dailyTodayIso());
-  const sm = /^(\d{1,2}):(\d{2})/.exec((SHIFTS.morning || {}).start || '08:00');
-  day.setHours(sm ? +sm[1] : 8, sm ? +sm[2] : 0, 0, 0);
-  return new Date(Math.max(Date.parse(rem), day.getTime())).toISOString();
+  return true;
 }
 // วางหลายชุดต่อกันในรอบเดียว (Forming → Sizing → TH) — ชุดถัดไปต้องเริ่มไม่ก่อนงานที่เพิ่งวางของชุดก่อนหน้าจบ
 // เดิมคิดท้ายคิวเฉพาะ "วันเดียว" งานที่ถูกแบ่งข้ามหลายวันจึงถูกแซง (เจอจริง 4 ธ.ค. 69: Forming ส่วนสุดท้ายไปอยู่หลัง Sizing/TH)
