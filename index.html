@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.6';
+const APP_BUILD = '2026-12-10.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7772,6 +7772,22 @@ function sawWorkEntries() {
     || String(a.r.id).localeCompare(String(b.r.id)));
 }
 
+// เวลาตามแผนของชิ้นเดียวในงาน "แผน 08:56 – 09:41 (45 นาที)" — ไว้เทียบกับเวลาทำจริง (ผู้ใช้ขอ 10 ธ.ค. 69)
+// ช่วงเวลาจาก planTaskPieceBreakdown (ตัวเดียวกับหน้าวางแผน/ประวัติ) · หาไม่ได้ = บอกแค่นาทีตามแผน
+function planPieceTimeText(t, idx, fallbackMin) {
+  let r = null;
+  try {
+    const scoped = getMatchingRollsForPlan(t.rollSet, t.rollColor);
+    const k = (t.rollIds || []).filter(i => scoped[i]).indexOf(Number(idx));
+    const bd = k >= 0 ? planTaskPieceBreakdown(t)[k] : null;
+    if (bd) r = { ...(bd.range || {}), minutes: bd.minutes };
+  } catch (e) { /* คำนวณไม่ได้ก็ใช้นาทีที่ส่งมา */ }
+  const min = r && r.minutes ? r.minutes : fallbackMin;
+  const s = r && dashHHMM(r.startTime), en = r && dashHHMM(r.endTime);
+  const range = s && en ? s + ' – ' + (r.endDate && r.startDate && r.endDate !== r.startDate ? fmtDateThaiShort(parseISODate(r.endDate)) + ' ' : '') + en : '';
+  if (!range && !min) return '';
+  return 'แผน ' + (range ? range + (min ? ' (' + fmtHrMinTh(min) + ')' : '') : fmtHrMinTh(min));
+}
 // ใบเลื่อยกำลังลับคม — รูปแบบเดียวกับการ์ด "ชุด Roll กำลังแต่ง" (หัวข้อ งานค้าง/กำลังทำ/รอทำ + ชิปเดียวกัน)
 // แถวละใบ (ช่างเรียกใบเลื่อยด้วยรหัส) · งานแทรกของงานลับคมใบเลื่อยขึ้นด้วยเหมือนการ์ด Roll
 function sawWorkingCardHtml() {
@@ -7792,7 +7808,7 @@ function sawWorkingCardHtml() {
       //   หักพักงาน/พักเที่ยง/นอกเวลางาน · พักงานอยู่ = นับถึงตอนกดพัก · เวลาตามแผนต่อท้ายเป็น "แผน N นาที"
       detailNote: (() => {
         const started = e.cat === 'doing' && e.entry.startTime;
-        const parts = [escapeHtmlAttr(started ? 'เริ่ม ' + e.entry.startTime : (e.task.startTime ? 'แผน ' + e.task.startTime : ''))];
+        const parts = [escapeHtmlAttr(started ? 'เริ่ม ' + e.entry.startTime : '')];
         if (started) {
           const at = pieceStartMs(e.task, e.entry);
           if (!paused && at != null) parts.push(`<span class="daily-run-min" data-at="${at}" data-tid="${escapeHtmlAttr(e.task.id)}"
@@ -7804,7 +7820,7 @@ function sawWorkingCardHtml() {
             if (w >= 0 && w <= DAILY_RUN_MIN_MAX) parts.push('<b>ทำแล้ว ' + Math.round(w).toLocaleString() + ' นาที</b>');
           }
         }
-        if (e.minutes) parts.push(escapeHtmlAttr((started ? 'แผน ' : '') + e.minutes + ' นาที'));
+        parts.push(escapeHtmlAttr(planPieceTimeText(e.task, e.idx, e.minutes)));
         if (e.task.workerId) parts.push(escapeHtmlAttr(workerName(e.task.workerId)));
         return parts.filter(Boolean).join(' · ');
       })(),
@@ -7823,7 +7839,7 @@ function sawWorkingCardHtml() {
         const wm = pieceWorkedMinutes(t, entry);
         const range = entry.startTime && entry.endTime ? 'เริ่ม ' + entry.startTime + ' – จบ ' + entry.endTime
           : entry.endTime ? 'จบ ' + entry.endTime : '';
-        return [range, wm != null ? 'รวม ' + fmtHrMinTh(wm) : '',
+        return [range, wm != null ? 'รวม ' + fmtHrMinTh(wm) : '', planPieceTimeText(t, idx, 0),
           entry.doneBy || (t.workerId ? workerName(t.workerId) : '')].filter(Boolean).map(escapeHtmlAttr).join(' · ');
       })() };
   }).sort((a, b) => b.lastEnd.localeCompare(a.lastEnd));
