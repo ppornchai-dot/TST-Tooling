@@ -2275,10 +2275,10 @@ canvas{display:block;}
         <div class="table-wrap table-wrap-sticky">
           <table>
             <thead>
-              <tr><th>วันที่</th><th>ประเภทงาน</th><th>Tooling</th><th>เครื่องผลิต</th><th>รายละเอียด</th><th>ผู้ดำเนินการ</th><th>เวลาทำงาน</th><th>ผล</th></tr>
+              <tr><th>วันที่</th><th>ประเภทงาน</th><th>Tooling</th><th id="history-mc-col" style="display:none;">เครื่องผลิต</th><th>รายละเอียด</th><th>ผู้ดำเนินการ</th><th>เวลาทำงาน</th><th>ผล</th></tr>
             </thead>
             <tbody id="tbody-history">
-              <tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text-3);">ยังไม่มีประวัติการทำงาน</td></tr>
+              <tr><td colspan="7" style="padding:32px;text-align:center;color:var(--text-3);">ยังไม่มีประวัติการทำงาน</td></tr>
             </tbody>
           </table>
         </div>
@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.4';
+const APP_BUILD = '2026-12-10.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -26585,6 +26585,11 @@ function renderHistory() {
   const typeFilter = forcedType || currentHistoryType;
   const tabBar = document.querySelector('.history-type-btn') ? document.querySelector('.history-type-btn').parentElement : null;
   if (tabBar) tabBar.style.display = forcedType ? 'none' : '';
+  // คอลัมน์ "เครื่องผลิต" มีเฉพาะแท็บลับคมใบเลื่อย (ผู้ใช้ขอ 10 ธ.ค. 69) — แท็บอื่นไม่มีข้อมูลเครื่องให้แสดง
+  const showMc = typeFilter === 'saw';
+  const histCols = showMc ? 8 : 7;
+  const mcTh = document.getElementById('history-mc-col');
+  if (mcTh) mcTh.style.display = showMc ? '' : 'none';
 
   const all = collectHistoryRecords();
   // จำนวนบนแท็บนับตามช่วงวันที่/คำค้นที่กรองอยู่ (ไม่นับตัวกรองประเภท) เพื่อให้เห็นว่าประเภทไหนมีกี่รายการในเงื่อนไขเดียวกัน
@@ -26621,7 +26626,7 @@ function renderHistory() {
       <td class="muted">${escapeHtmlAttr(fmtDateThai(parseISODate(r.date)))}</td>
       <td>${escapeHtmlAttr(r.typeLabel)}</td>
       <td>${escapeHtmlAttr(r.tooling)}</td>
-      <td class="muted" style="white-space:nowrap;">${escapeHtmlAttr(r.machine || '—')}</td>
+      ${showMc ? `<td class="muted" style="white-space:nowrap;">${escapeHtmlAttr(r.machine || '—')}</td>` : ''}
       <td>${escapeHtmlAttr(r.detail)}${r.sawThick ? ` <span style="font-size:11px;font-weight:800;padding:0 7px;border-radius:99px;white-space:nowrap;
         background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${sawInspectHistHtml(r)}${r.measuredSize ? odCompareHtml(r.measuredSize, r.registryDiameter, r.rollSetName, r.odStandard) : ''}</td>
       <td class="muted">${escapeHtmlAttr(r.who)}</td>
@@ -26633,7 +26638,7 @@ function renderHistory() {
   const dayHeader = (dateIso, list) => {
     const hrs = list.reduce((s, x) => s + (x.hours || 0), 0);
     // หัวข้อวันเป็นแค่ตัวคั่น ไม่กดได้ — เลือกช่วงวันที่ดูได้จากช่อง "จากวันที่/ถึงวันที่" ด้านบน
-    return `<tr><td colspan="8" style="background:var(--bg-panel);padding:11px 12px;border-top:2px solid var(--text-1);">
+    return `<tr><td colspan="${histCols}" style="background:var(--bg-panel);padding:11px 12px;border-top:2px solid var(--text-1);">
       <span style="display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:800;color:var(--text-1);">
         <span style="width:10px;height:10px;border-radius:50%;background:var(--text-1);"></span>${escapeHtmlAttr(fmtDateThai(parseISODate(dateIso)))}
       </span>
@@ -26648,7 +26653,7 @@ function renderHistory() {
     // กลุ่ม OT ช่วงเวลาคิดจากประเภทงานในกลุ่ม และไม่ต้องติดป้าย OT ซ้ำ เพราะตัวกลุ่มคือช่วง OT อยู่แล้ว
     const rangeText = isOt ? historyOtRangeText(shiftKey, list) : m.range;
     const otText = isOt ? '' : plannedOtRangeText(shiftKey, (list[0] || {}).date, new Set(list.map(x => x.typeKey)));
-    return `<tr><td colspan="8" style="background:${m.bg};padding:6px 12px;border-left:4px solid ${m.color};">
+    return `<tr><td colspan="${histCols}" style="background:${m.bg};padding:6px 12px;border-left:4px solid ${m.color};">
       <span style="display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:${m.color};">
         <span style="width:8px;height:8px;border-radius:50%;background:${m.color};"></span>${escapeHtmlAttr(m.label)}
         ${rangeText ? `<span style="font-weight:600;opacity:.8;">${escapeHtmlAttr(rangeText)}</span>` : ''}
@@ -26677,7 +26682,7 @@ function renderHistory() {
   const grinderHeader = (n, list) => {
     const c = n ? sawGrinderColor(n) : 'var(--text-3)';
     const mcs = n ? sawGrinderMachines(n) : [];
-    return `<tr><td colspan="8" style="background:${n ? sawGrinderBg(n) : 'var(--bg-panel)'};padding:5px 12px 5px 26px;border-left:4px solid ${c};">
+    return `<tr><td colspan="${histCols}" style="background:${n ? sawGrinderBg(n) : 'var(--bg-panel)'};padding:5px 12px 5px 26px;border-left:4px solid ${c};">
       <span style="font-size:12.5px;font-weight:800;color:${c};">⚙ ${n ? 'เครื่องลับ ' + n : 'ไม่ระบุเครื่องลับ'}</span>${
         mcs.length ? ` <span style="font-size:11.5px;font-weight:600;color:var(--text-3);">ใบของ ${escapeHtmlAttr(mcs.join(', '))}</span>` : ''}
       <span style="float:right;font-size:11px;font-weight:700;color:${c};">${list.length.toLocaleString()} รายการ</span>
@@ -26701,7 +26706,7 @@ function renderHistory() {
     }
     html += rowHtml(r);
   });
-  tbody.innerHTML = html || `<tr><td colspan="8" style="padding:32px;text-align:center;color:var(--text-3);">ไม่พบประวัติการทำงานตามเงื่อนไขที่เลือก</td></tr>`;
+  tbody.innerHTML = html || `<tr><td colspan="${histCols}" style="padding:32px;text-align:center;color:var(--text-3);">ไม่พบประวัติการทำงานตามเงื่อนไขที่เลือก</td></tr>`;
 
   // ตัวหารนับเฉพาะประเภทที่บทบาทนี้เห็นได้ ไม่งั้นช่างจะเห็น "แสดง 10 จาก 19" ทั้งที่อีก 9 รายการไม่ใช่ของตัวเองและเข้าถึงไม่ได้
   const totalVisible = forcedType ? all.filter(r => historyTypeMatches(r, forcedType)).length : all.length;
