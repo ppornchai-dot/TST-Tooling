@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.7';
+const APP_BUILD = '2026-12-10.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -26717,10 +26717,15 @@ function renderHistory() {
   const grinderHeader = (n, list) => {
     const c = n ? sawGrinderColor(n) : 'var(--text-3)';
     const mcs = n ? sawGrinderMachines(n) : [];
+    // รวมเวลาลับจริงของเครื่องลับนี้ในกะ (ผู้ใช้ขอ 10 ธ.ค. 69) — นับเฉพาะใบที่มีเวลาเริ่ม/จบจริง
+    const actMins = list.map(x => actualMinutesBetween(x.startTime, x.endTime)).filter(v => v != null);
+    const actTotal = actMins.reduce((a, b) => a + b, 0);
+    const actText = actMins.length ? ' · ลับจริงรวม ' + fmtHrMinTh(actTotal)
+      + (actMins.length < list.length ? ' (' + actMins.length + '/' + list.length + ' ใบ)' : '') : '';
     return `<tr><td colspan="${histCols}" style="background:${n ? sawGrinderBg(n) : 'var(--bg-panel)'};padding:5px 12px 5px 26px;border-left:4px solid ${c};">
       <span style="font-size:12.5px;font-weight:800;color:${c};">⚙ ${n ? 'เครื่องลับ ' + n : 'ไม่ระบุเครื่องลับ'}</span>${
         mcs.length ? ` <span style="font-size:11.5px;font-weight:600;color:var(--text-3);">ใบของ ${escapeHtmlAttr(mcs.join(', '))}</span>` : ''}
-      <span style="float:right;font-size:11px;font-weight:700;color:${c};">${list.length.toLocaleString()} รายการ</span>
+      <span style="float:right;font-size:11px;font-weight:700;color:${c};">${list.length.toLocaleString()} รายการ${escapeHtmlAttr(actText)}</span>
     </td></tr>`;
   };
 
