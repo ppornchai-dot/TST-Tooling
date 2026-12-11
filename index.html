@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-10.12';
+const APP_BUILD = '2026-12-11.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8645,7 +8645,8 @@ function sqSizeMatchesProd(sizeSq, prodKey) {
   if (!prodKey) return false;
   const k = rollSetFgKey(sizeSq);
   if (!k) return false;
-  const SQ_PROD_SIZE_ALIAS = { 'GI|1.5x1.5': 'GI|2x1' };
+  // ระบบผลิตลงสินค้า 1.5x1.5 แต่ชุด Roll SQ ที่ใส่จริงคือชุด 2x1 (GS เพิ่ม 11 ธ.ค. 69 — P2 สีฟ้า ชุดที่ 1)
+  const SQ_PROD_SIZE_ALIAS = { 'GI|1.5x1.5': 'GI|2x1', 'GS|1.5x1.5': 'GS|2x1' };
   return k === prodKey || SQ_PROD_SIZE_ALIAS[prodKey] === k;
 }
 
