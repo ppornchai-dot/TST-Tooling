@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-11.2';
+const APP_BUILD = '2026-12-11.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5796,10 +5796,9 @@ function renderDashboardRollWeight() {
       <span style="flex:1;min-width:0;">
         <span style="display:block;font-size:13px;font-weight:700;color:var(--text-1);">${escapeHtmlAttr(g.set)}</span>
         <span style="display:block;font-size:11px;color:var(--text-3);margin-top:2px;">${rollColorPillHtml(g.dot, g.colorLabel, { size: 10.5, pad: '2px 9px' })} ·
-          <!-- ลำดับ: อายุ Roll (% ของรอบการแต่ง) → ผลิต → เหลือ (ผู้ใช้ขอ 11 ธ.ค. 69) -->
-          อายุ Roll <b style="color:${color};">${escapeHtmlAttr(String(g.prodPct))}%</b> ·
-          ผลิต ${escapeHtmlAttr((g.producedTon || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }))} /
-          ${escapeHtmlAttr((g.usedTon || 0).toLocaleString())} ตัน ·
+          <!-- ลำดับ: อายุ Roll (น้ำหนักที่ตั้งไว้ต่อรอบการแต่ง) → ผลิต → เหลือ (ผู้ใช้ขอ 11 ธ.ค. 69) -->
+          อายุ Roll ${escapeHtmlAttr((g.usedTon || 0).toLocaleString())} ตัน ·
+          ผลิต <b style="color:${color};">${escapeHtmlAttr((g.producedTon || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }))}</b> ตัน ·
           ${g.leftTon != null && g.leftTon > 0 ? 'เหลือ ' + escapeHtmlAttr(g.leftTon.toLocaleString(undefined, { maximumFractionDigits: 2 })) + ' ตัน'
             : 'เกินมา ' + escapeHtmlAttr(Math.abs(g.leftTon || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })) + ' ตัน'}</span>
       </span>
