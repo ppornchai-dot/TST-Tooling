@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-11.4';
+const APP_BUILD = '2026-12-11.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7823,9 +7823,23 @@ function planPieceTimeText(t, idx, fallbackMin) {
 }
 // ป้ายผลตรวจก่อนลับ/หลังลับบนการ์ดใบเลื่อย (ผู้ใช้ขอ 11 ธ.ค. 69) — ตัวเดียวกับหน้าประวัติ: ตรวจแล้วกดดูผลได้เลย
 // (อ่านอย่างเดียว · บันทึก/แก้ผลตรวจยังทำที่หน้างานประจำวัน) · กดป้ายไม่พาไปหน้างานประจำวันเหมือนกดแถว
+// รวมเป็นปุ่มเดียว "ผลตรวจใบเลื่อย" (ผู้ใช้ขอ 11 ธ.ค. 69 — หน้าต่างที่เปิดแสดงทั้งก่อนลับและหลังลับอยู่แล้ว)
+//   เขียว = ตรวจครบสองขั้นและผ่านหมด · แดง = มีข้อไม่ผ่าน (บอกจำนวนข้อ) · ขอบเขียว = ตรวจไปขั้นเดียว · จาง = ยังไม่ตรวจ
 function dashSawInspectHtml(taskId, idx) {
-  const html = sawInspectHistHtml({ sawInsp: sawInspectKeysForPiece(taskId, idx) });
-  return html ? `<span onclick="event.stopPropagation();" style="flex-shrink:0;display:inline-flex;cursor:default;">${html.replace('margin-top:4px;', '')}</span>` : '';
+  const k = sawInspectKeysForPiece(taskId, idx);
+  const recs = ['before', 'after'].map(st => ({ st, rec: k[st] ? ((sawInspections || {})[k[st]] || {})[st] : null }));
+  const done = recs.filter(x => x.rec);
+  const fails = done.reduce((n, x) => n + SAW_INSPECT_STAGES[x.st].items.filter(it => (x.rec.items || {})[it.k] === 'ng').length, 0);
+  const look = fails ? 'color:#fff;background:var(--red);border:1px solid var(--red);'
+    : done.length === 2 ? 'color:#fff;background:var(--green);border:1px solid var(--green);'
+    : done.length ? 'color:var(--green);background:var(--bg-surface);border:1px solid var(--green);'
+    : 'color:var(--text-3);background:transparent;border:1px dashed var(--border);';
+  const text = (fails ? '✗ ' : done.length ? '✓ ' : '🔍 ') + 'ผลตรวจใบเลื่อย' + (fails ? ' (' + fails + ')' : '');
+  const tip = recs.map(x => SAW_INSPECT_STAGES[x.st].label + ': ' + (!x.rec ? 'ยังไม่ตรวจ'
+    : SAW_INSPECT_STAGES[x.st].items.some(it => (x.rec.items || {})[it.k] === 'ng') ? 'มีข้อไม่ผ่าน' : 'ผ่าน')).join(' · ') + ' — กดเพื่อดูผลตรวจ';
+  return `<button type="button" title="${escapeHtmlAttr(tip)}"
+    onclick="event.stopPropagation();${jsCallAttr('openSawInspectView', k.before || '', k.after || '', 'before')}"
+    style="flex-shrink:0;font-size:11px;font-weight:800;padding:2px 9px;border-radius:6px;cursor:pointer;white-space:nowrap;${look}">${escapeHtmlAttr(text)}</button>`;
 }
 // ใบเลื่อยกำลังลับคม — รูปแบบเดียวกับการ์ด "ชุด Roll กำลังแต่ง" (หัวข้อ งานค้าง/กำลังทำ/รอทำ + ชิปเดียวกัน)
 // แถวละใบ (ช่างเรียกใบเลื่อยด้วยรหัส) · งานแทรกของงานลับคมใบเลื่อยขึ้นด้วยเหมือนการ์ด Roll
