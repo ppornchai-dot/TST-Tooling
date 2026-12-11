@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-11.5';
+const APP_BUILD = '2026-12-11.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7192,6 +7192,20 @@ function prodSawCodeFixOf(code, endedAt) {
   const k = String(code == null ? '' : code).trim().replace(/^0+(?=\d)/, '');
   return PROD_SAW_CODE_FIX.find(x => x.from === k && Date.parse(x.endedAt) === t) || null;
 }
+// ─── แก้เลขชุด Roll SQ ที่ฝ่ายผลิตบันทึกผิด — ทีละรอบ (ผู้ใช้ขอ 11 ธ.ค. 69) ───────────────────────────
+//   เคส 11 ธ.ค. 69: เครื่อง P4 สีทอง ใส่ 9 ธ.ค. 15:52 ลงเป็นชุด "1" (GI 4"x2" สีทองไม่มีชุด 1) — ชุดจริงคือชุดที่ 7
+//   จับรอบจาก เครื่อง + สี + เลขเดิม + เวลาใส่ (ในนาทีนั้น เวลาไทย) — รอบอื่นของเลข 1 ไม่โดน
+const PROD_SQ_CODE_FIX = [
+  { machine: 'P4', color: 'gold', from: '1', to: '7', startedFrom: '2026-12-09T15:52:00+07:00', startedTo: '2026-12-09T15:53:00+07:00' },
+];
+function prodSqCodeFixOf(r) {
+  const t = Date.parse(r.started_at || '');
+  if (!isFinite(t)) return null;
+  const code = String(r.code == null ? '' : r.code).trim().replace(/^0+(?=\d)/, '');
+  const color = prodSqNormColor(r.color), machine = String(r.machine_id || '').trim().toUpperCase();
+  return PROD_SQ_CODE_FIX.find(x => x.machine === machine && x.color === color && x.from === code
+    && t >= Date.parse(x.startedFrom) && t < Date.parse(x.startedTo)) || null;
+}
 function prodSqNormRows(json) {
   (json && json.rows || []).forEach(r => {
     if (!r) return;
@@ -7200,6 +7214,11 @@ function prodSqNormRows(json) {
   });
   (json && json.rows || []).forEach(r => { if (r && r.color != null) r.color = prodSqNormColor(r.color); });
   if (json && Array.isArray(json.rows)) json.rows = prodMergeReinstallRounds(json.rows);
+  // แก้เลขชุด SQ หลังรวมรอบกดซ้ำแล้ว — เวลาใส่ของรอบที่รวม = เวลาใส่ครั้งแรก (ตรงกับที่หน้าจอแสดง)
+  (json && json.rows || []).forEach(r => {
+    const fx = r && r.color != null ? prodSqCodeFixOf(r) : null;
+    if (fx) { r.code_recorded = r.code; r.code = fx.to; }
+  });
   return json;
 }
 // หน้างานกดบันทึกซ้ำ / บันทึก "ถอด X ใส่ X" ตัวเดิม → ระบบผลิตปิดรอบแล้วเปิดรอบใหม่ของรหัสเดิมที่เครื่องเดิมทันที
