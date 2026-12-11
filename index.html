@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-11.6';
+const APP_BUILD = '2026-12-11.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11644,11 +11644,14 @@ function renderPlanDayTaskDetailRow(t, colspan, interactive, lockReason, flat) {
         : pieceCodeOf(p.roll, (t.__origin || t).workType);
       const splitName = !isFirstRow ? '' : splitIsSq
         ? pieceCodeOf(p.roll, 'sq') : pieceNameOf(p.roll, (t.__origin || t).workType);
+      // งานแต่ง Roll SQ ที่ย้ายมาทำที่ CNC (ปุ่ม "→ ย้ายไป CNC") — ป้ายบอกช่างว่าเป็นชุด Roll SQ ไม่ใช่ Roll ปกติ (ผู้ใช้ขอ 11 ธ.ค. 69)
+      const sqAtOtherTag = isFirstRow && splitIsSq && (t.__origin || t).workType !== 'sq'
+        ? `<span class="chip chip-purple" style="font-size:10.5px;font-style:normal;display:table;margin-bottom:3px;white-space:nowrap;" title="งานแต่งชุด Roll SQ ที่ย้ายมาทำที่ CNC">แต่ง Roll SQ</span>` : '';
       const rollCell = isBreak
         ? `<td colspan="${splitSet ? 3 : 2}" class="muted" style="${breakStyle}">${escapeHtmlAttr(typeMeta.label)}</td>`
         : splitSet
-        ? `<td class="muted">${escapeHtmlAttr(splitSize)}</td><td><strong style="color:var(--text-1);">${escapeHtmlAttr(splitName)}</strong>${isFirstRow ? continuedBadge + contPieceLine : ''}${measuredSizeLine}${pauseReasonLine}</td><td>${colorPill}</td>`
-        : `<td class="muted">${isFirstRow ? escapeHtmlAttr(pieceCodeOf(p.roll, (t.__origin || t).workType)) : ''}</td><td><strong>${isFirstRow ? escapeHtmlAttr(pieceNameOf(p.roll, (t.__origin || t).workType)) : ''}</strong>${
+        ? `<td class="muted">${sqAtOtherTag}${escapeHtmlAttr(splitSize)}</td><td><strong style="color:var(--text-1);">${escapeHtmlAttr(splitName)}</strong>${isFirstRow ? continuedBadge + contPieceLine : ''}${measuredSizeLine}${pauseReasonLine}</td><td>${colorPill}</td>`
+        : `<td class="muted">${sqAtOtherTag}${isFirstRow ? escapeHtmlAttr(pieceCodeOf(p.roll, (t.__origin || t).workType)) : ''}</td><td><strong>${isFirstRow ? escapeHtmlAttr(pieceNameOf(p.roll, (t.__origin || t).workType)) : ''}</strong>${
           // รายการเรียงทีละชิ้น (หน้างานประจำวัน) ไม่มีแถวงานบอกชุดแล้ว — บอกชุดไว้ใต้ชื่อชิ้น
           //   Roll SQ: แค่ขนาด (สี/ชุดที่/เดือนผลิตเอาออก ผู้ใช้ขอ 25 พ.ย. 69 — รหัสชิ้นบอกชุดอยู่แล้ว)
           //   Roll (แต่ง/ขัด): Size Roll + ชุดสี — ขนาดเดียวกันมีหลายชุดสี ต้องรู้ว่าหยิบชุดไหน
