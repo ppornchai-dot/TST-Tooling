@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-11.3';
+const APP_BUILD = '2026-12-11.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7821,6 +7821,12 @@ function planPieceTimeText(t, idx, fallbackMin) {
   if (!range && !min) return '';
   return 'แผน ' + (range ? range + (min ? ' (' + fmtHrMinTh(min) + ')' : '') : fmtHrMinTh(min));
 }
+// ป้ายผลตรวจก่อนลับ/หลังลับบนการ์ดใบเลื่อย (ผู้ใช้ขอ 11 ธ.ค. 69) — ตัวเดียวกับหน้าประวัติ: ตรวจแล้วกดดูผลได้เลย
+// (อ่านอย่างเดียว · บันทึก/แก้ผลตรวจยังทำที่หน้างานประจำวัน) · กดป้ายไม่พาไปหน้างานประจำวันเหมือนกดแถว
+function dashSawInspectHtml(taskId, idx) {
+  const html = sawInspectHistHtml({ sawInsp: sawInspectKeysForPiece(taskId, idx) });
+  return html ? `<span onclick="event.stopPropagation();" style="flex-shrink:0;display:inline-flex;cursor:default;">${html.replace('margin-top:4px;', '')}</span>` : '';
+}
 // ใบเลื่อยกำลังลับคม — รูปแบบเดียวกับการ์ด "ชุด Roll กำลังแต่ง" (หัวข้อ งานค้าง/กำลังทำ/รอทำ + ชิปเดียวกัน)
 // แถวละใบ (ช่างเรียกใบเลื่อยด้วยรหัส) · งานแทรกของงานลับคมใบเลื่อยขึ้นด้วยเหมือนการ์ด Roll
 function sawWorkingCardHtml() {
@@ -7836,6 +7842,7 @@ function sawWorkingCardHtml() {
       done: 0, total: 1, remainAmt: 1, doing: e.cat === 'doing' ? 1 : 0,
       active: e.entry.status === 'in_progress', activeLabel: 'กำลังลับ',
       firstDate: e.date, dayCount: 1, taskId: e.task.id, taskDate: e.date, workType: 'saw',
+      actionHtml: dashSawInspectHtml(e.task.id, e.idx),
       badge: e.cat === 'doing' ? (paused ? '⏸ พักงาน' : 'กำลังลับ') : (e.cat === 'late' ? 'ค้าง' : 'รอทำ'),
       // กำลังลับ: เวลาที่ทำไปแล้วจริง (ผู้ใช้ขอ 3 ธ.ค. 69) — ตัวนับเดียวกับหน้างานประจำวัน เดินเองทุก 15 วินาที
       //   หักพักงาน/พักเที่ยง/นอกเวลางาน · พักงานอยู่ = นับถึงตอนกดพัก · เวลาตามแผนต่อท้ายเป็น "แผน N นาที"
@@ -7867,6 +7874,7 @@ function sawWorkingCardHtml() {
       colorLabel: [sawThickLabel(r), sawOdLabel(r)].filter(x => x && x !== '—').join(' · '),
       dot: null, cat: 'done', unit: 'ใบ', done: 1, total: 1, doing: 0, remainAmt: 0, lastEnd: String(entry.endTime || ''),
       firstDate: d, dayCount: 1, taskId: t.id, taskDate: d, workType: 'saw', badge: '✓ เสร็จ',
+      actionHtml: dashSawInspectHtml(t.id, idx),
       // เวลาเริ่ม–จบ และเวลารวม (ผู้ใช้ขอ 3 ธ.ค. 69) — เวลารวมหักพักงาน/พักเที่ยง/นอกเวลางาน (ตัวเดียวกับ "ทำจริง" หน้างานประจำวัน)
       detailNote: (() => {
         const wm = pieceWorkedMinutes(t, entry);
