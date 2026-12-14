@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-11.8';
+const APP_BUILD = '2026-12-14.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -17901,6 +17901,86 @@ function withCloudRetry(fn) {
 }
 let cloudPreSyncAction = null;
 
+// ─── รวมการแก้ไขเมื่อเขียนชน (3-way merge) — ผู้ใช้ถาม 14 ธ.ค. 69 ───────────────────────────
+// cloudBaseJson = ข้อมูลบน cloud ที่เครื่องนี้เห็นล่าสุด (ตอนดึงลงมา/ตอนเขียนผ่าน) เก็บเป็นข้อความ
+// เขียนชน → "ของเรา" = สถานะในเครื่องตอนนี้ · "ของเขา" = ข้อมูลใหม่บน cloud · ต่างจาก base ตรงไหน = ฝั่งนั้นแก้ตรงนั้น
+// เอาเฉพาะจุดที่เครื่องนี้แก้ไปวางบนข้อมูลใหม่ — แก้คนละจุดได้ครบทั้งคู่ · แก้จุดเดียวกัน = ยึดของเครื่องนี้ (ผู้ใช้เพิ่งกด)
+let cloudBaseJson = null;
+function markCloudBase() {
+  try { cloudBaseJson = JSON.stringify(buildStateSnapshot()); } catch (e) { cloudBaseJson = null; }
+}
+function cloudDeepEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return a === b || (a !== a && b !== b);
+  const aa = Array.isArray(a), ba = Array.isArray(b);
+  if (aa !== ba) return false;
+  if (aa) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!cloudDeepEqual(a[i], b[i])) return false;
+    return true;
+  }
+  const ka = Object.keys(a).filter(k => a[k] !== undefined), kb = Object.keys(b).filter(k => b[k] !== undefined);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) if (!cloudDeepEqual(a[k], b[k])) return false;
+  return true;
+}
+function cloudMerge3(b, m, t) {
+  if (cloudDeepEqual(m, b)) return t;            // เครื่องนี้ไม่ได้แก้ตรงนี้ → ใช้ของใหม่
+  if (cloudDeepEqual(t, b)) return m;            // เครื่องอื่นไม่ได้แก้ตรงนี้ → ใช้ของเรา
+  if (cloudDeepEqual(m, t)) return m;            // แก้เหมือนกัน
+  const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+  if (isObj(m) && isObj(t)) {
+    const base = isObj(b) ? b : {};
+    const out = {};
+    new Set([...Object.keys(t), ...Object.keys(m), ...Object.keys(base)]).forEach(k => {
+      const inB = base[k] !== undefined, inM = m[k] !== undefined, inT = t[k] !== undefined;
+      let v;
+      if (inB && !inM) v = (!inT || cloudDeepEqual(t[k], base[k])) ? undefined : t[k];      // เราลบ (เขาไม่ได้แก้ต่อ)
+      else if (inB && !inT) v = cloudDeepEqual(m[k], base[k]) ? undefined : m[k];           // เขาลบ (เราไม่ได้แก้ต่อ)
+      else if (!inT) v = m[k];
+      else if (!inM) v = t[k];
+      else v = cloudMerge3(base[k], m[k], t[k]);
+      if (v !== undefined) out[k] = v;
+    });
+    return out;
+  }
+  if (Array.isArray(m) && Array.isArray(t)) {
+    const base = Array.isArray(b) ? b : [];
+    const all = [base, m, t];
+    const isRec = v => isObj(v) && v.id != null && v.id !== '';
+    const uniq = arr => new Set(arr.map(x => String(x.id))).size === arr.length;
+    // รายการที่มี id ไม่ซ้ำ (งานตามแผน, ทะเบียนใบเลื่อย/SQ, log ต่างๆ) — จับคู่ตาม id · ลำดับตามของใหม่ ของที่เราเพิ่มต่อท้าย
+    if (all.every(a => a.every(isRec) && uniq(a))) {
+      const bm = new Map(base.map(x => [String(x.id), x])), mm = new Map(m.map(x => [String(x.id), x]));
+      const tm = new Map(t.map(x => [String(x.id), x]));
+      const out = [];
+      t.forEach(x => {
+        const id = String(x.id);
+        if (bm.has(id) && !mm.has(id)) { if (!cloudDeepEqual(x, bm.get(id))) out.push(x); return; }   // เราลบ
+        out.push(mm.has(id) ? cloudMerge3(bm.get(id), mm.get(id), x) : x);
+      });
+      m.forEach(x => {
+        const id = String(x.id);
+        if (tm.has(id)) return;
+        if (bm.has(id)) { if (!cloudDeepEqual(x, bm.get(id))) out.push(x); return; }   // เขาลบ — เก็บไว้ถ้าเราแก้ต่อ
+        out.push(x);                                                                    // เราเพิ่ม
+      });
+      return out;
+    }
+    // ค่าเดี่ยวไม่ซ้ำกัน (ลำดับชุด, เครื่องของชุด) — ยึดของเรา บวกที่เขาเพิ่ม ลบที่เขาลบ
+    const prim = v => v == null || typeof v !== 'object';
+    if (all.every(a => a.every(prim) && new Set(a).size === a.length)) {
+      const bs = new Set(base), ts = new Set(t);
+      return m.filter(x => !bs.has(x) || ts.has(x)).concat(t.filter(x => !bs.has(x) && !m.includes(x)));
+    }
+    // รายการอ้างตามตำแหน่ง (เช่นทะเบียน Roll — งานอ้างชิ้นด้วยลำดับ) — ฝั่งเดียวที่เปลี่ยนจำนวน ก็รวมรายตำแหน่งได้
+    if (m.length === base.length) return t.map((x, i) => i < base.length ? cloudMerge3(base[i], m[i], x) : x);
+    if (t.length === base.length) return m.map((x, i) => i < base.length ? cloudMerge3(base[i], x, t[i]) : x);
+    return m;
+  }
+  return m;   // ค่าเดี่ยวแก้ไม่ตรงกัน — ยึดของเครื่องนี้
+}
+
 // เก็บลง localStorage อย่างเดียว ไม่ส่งขึ้น cloud — ใช้ตอนเพิ่งดึงข้อมูลจาก cloud ลงมา
 // เดิมหลัง applyState() จาก cloud ไม่มีใครเขียน localStorage เลย ทำให้ทุกครั้งที่เปิดหน้าใหม่
 // เครื่องจะเริ่มจากข้อมูลตั้งต้นแล้วรอ cloud ทุกรอบ ถ้ารอบนั้น cloud ช้า/หลุด (เน็ตมือถือ, เบราว์เซอร์ใน LINE)
@@ -17927,10 +18007,13 @@ function persistState() {
 async function flushCloudWrite() {
   if (cloudWriteInFlight) return;
   cloudWriteInFlight = true;
+  let mergeRounds = 0;
   try {
     while (cloudWritePending) {
       cloudWritePending = false;
       const snapshot = buildStateSnapshot();
+      // ก้อนนี้ชี้ไปที่ตัวแปรจริง — จำเป็นข้อความไว้ก่อน await (ระหว่างรอผู้ใช้อาจแก้ต่อ ซึ่งยังไม่ได้ขึ้น cloud)
+      const snapJson = JSON.stringify(snapshot);
       const stamp = new Date().toISOString();
       let q = supabaseClient.from('app_state').update({ data: snapshot, updated_at: stamp }).eq('id', 'main');
       q = cloudUpdatedAt ? q.eq('updated_at', cloudUpdatedAt) : q.is('updated_at', null);
@@ -17941,6 +18024,7 @@ async function flushCloudWrite() {
       if (error) { cloudWritePending = true; scheduleCloudWriteRetry(); break; }
       if (data && data.length) {
         cloudUpdatedAt = data[0].updated_at;
+        cloudBaseJson = snapJson;   // ข้อมูลบน cloud ตอนนี้ = ก้อนที่เพิ่งเขียน
         if (!cloudWritePending) { cloudReapply = null; cloudReapplyTries = 0; }   // เขียนผ่านแล้ว ไม่ต้องทำซ้ำอีก (ยังมีของรอเขียน = เก็บไว้ก่อน)
         cloudWriteSucceeded();
         continue;
@@ -17956,7 +18040,32 @@ async function flushCloudWrite() {
       }
       // มีเครื่องอื่นเขียนแทรก — ห้ามเอาข้อมูลเก่าของเครื่องนี้ทับ ดึงของใหม่มาใช้ก่อน
       cloudUpdatedAt = cur.updated_at;
+      // รายการที่ไม่ได้ครอบ withCloudRetry: เก็บ "สิ่งที่เครื่องนี้แก้" (เทียบกับข้อมูลที่เห็นล่าสุด) ไว้ก่อนดึงของใหม่มาทับ
+      // (ใช้สถานะปัจจุบัน ไม่ใช่ snapshot ต้นรอบ — ระหว่างรอเขียนผู้ใช้อาจกดอะไรเพิ่ม)
+      const mineSnap = !cloudReapply && cloudBaseJson ? JSON.parse(JSON.stringify(buildStateSnapshot())) : null;
+      const baseJson = cloudBaseJson;
       applyState(cur.data);
+      markCloudBase();
+      // รวมสิ่งที่เครื่องนี้แก้เข้ากับข้อมูลใหม่ของเครื่องอื่น แล้วเขียนอีกครั้ง — ไม่ทิ้งสิ่งที่ผู้ใช้เพิ่งกด (ผู้ใช้ถาม 14 ธ.ค. 69:
+      // แถบ "ยังไม่ได้บันทึก" ขึ้นบ่อย — เดิมรายการที่ไม่ได้ครอบ withCloudRetry ชนครั้งเดียวก็ถูกทิ้งทันที)
+      if (mineSnap && mergeRounds < CLOUD_REAPPLY_MAX) {
+        let merged = null;
+        try { merged = cloudMerge3(JSON.parse(baseJson), mineSnap, cur.data); } catch (e) { console.error('cloudMerge3', e); merged = null; }
+        if (merged) {
+          mergeRounds++;
+          if (!cloudDeepEqual(merged, cur.data)) {
+            applyState(merged);
+            syncRollStatusWithProdBlock();
+            cacheStateLocally();
+            refreshAfterCloudUpdate();
+            cloudWritePending = true;
+            continue;
+          }
+          // สิ่งที่แก้ตรงกับข้อมูลใหม่อยู่แล้ว — ไม่มีอะไรหาย
+          syncRollStatusWithProdBlock(); cacheStateLocally(); refreshAfterCloudUpdate();
+          break;
+        }
+      }
       syncRollStatusWithProdBlock();
       cacheStateLocally();
       refreshAfterCloudUpdate();
@@ -28424,6 +28533,7 @@ async function initCloudSync() {
       // มีข้อมูลจริงบน cloud อยู่แล้ว — ใช้ข้อมูลนั้นทับของเครื่องนี้ทิ้งไปเลย (เครื่องนี้อาจมีแค่ค่าเริ่มต้นที่ยังไม่ได้ migrate)
       cloudUpdatedAt = row.updated_at;
       applyState(row.data);
+      markCloudBase();
       syncRollStatusWithProdBlock();
       tidyPlanAfterStateLoad(true);   // มาจากคลาวด์ — อย่าเขียนกลับอัตโนมัติ
       cacheStateLocally();
@@ -28473,6 +28583,7 @@ async function initCloudSync() {
         }
         cloudUpdatedAt = payload.new.updated_at || cloudUpdatedAt;
         applyState(payload.new.data);
+        markCloudBase();
         syncRollStatusWithProdBlock();
         tidyPlanAfterStateLoad(true);   // มาจากคลาวด์ — อย่าเขียนกลับอัตโนมัติ
         cacheStateLocally();
@@ -28510,6 +28621,7 @@ async function pullCloudState() {
     if (error || !cur || cur.updated_at === cloudUpdatedAt) return; // ไม่มีอะไรใหม่
     cloudUpdatedAt = cur.updated_at;
     applyState(cur.data);
+    markCloudBase();
     syncRollStatusWithProdBlock();
     tidyPlanAfterStateLoad(true);   // มาจากคลาวด์ — อย่าเขียนกลับอัตโนมัติ
     cacheStateLocally();
