@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-14.6';
+const APP_BUILD = '2026-12-14.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5040,6 +5040,8 @@ function machineSizeChangeChecks(dateIso) {
       const want = expectedFgKeyForCategory(runKey, category);
       const current = inUseSetOnMachineForCategory(machine, category);
       if (current && rollSetFgKey(current) === want) return; // ตรงกันแล้ว ไม่ต้องถาม
+      // เลือกชุดหลังล็อตล่าสุดของเครื่องนี้ = เพิ่งเปลี่ยนชุด (ยังไม่มีล็อตของขนาดใหม่) — ล็อตเก่าไม่ใช่หลักฐานแล้ว
+      if (current && inUsePickedAfterLot(machine, category, cached.latestByMachine[machine])) return;
       // ต้องมีชุดของขนาดใหม่ผูกกับเครื่องนี้ให้เลือกได้จริง ไม่งั้นถามไปก็กดอะไรไม่ได้
       const candidates = inUseSetsForMachine(machine)
         .filter(s => (parseSizeRollName(s).category || '') === category && rollSetFgKey(s) === want);
@@ -5052,9 +5054,23 @@ function machineSizeChangeChecks(dateIso) {
 
 // คิวยังค้างอยู่จริงไหม — ตัดสินจาก state ในเครื่องเท่านั้น (ไม่ง้อข้อมูล FG ของวันนี้)
 // จึงยังเตือนต่อได้แม้ข้ามวันไปแล้วและวันใหม่ยังไม่มียอดผลิตเข้ามา
+// เจอจริง 14 ธ.ค. 69: P1 เดิน GI 3"x1-1/2" ล็อตสุดท้าย 13:08 แล้วหัวหน้างานเปลี่ยนชุดเป็น GI 2"x2" (ปลดชุดเดิมไปรอแต่ง/รอขัด)
+// แต่ยังไม่มีล็อต 2"x2" เข้ามา — ระบบดูแค่ล็อตล่าสุดจึงเด้งให้เลือก 3"x1-1/2" กลับอยู่เรื่อยๆ ทั้งที่เลือกไปแล้ว
+// เวลาที่เปลี่ยนชุดของรายการที่เกิดก่อนมีการจดเวลา — P1 เปลี่ยนเป็น GI 2"x2" ราว 13:40–13:44 ของ 14 ธ.ค. 69
+// (เวลาจากงานแต่ง/ขัดที่ระบบวางให้ชุด GI 3"x1-1/2" ที่ถูกปลด) · เลือกชุดใหม่เมื่อไรก็ใช้เวลาจริงแทน
+const ROLL_INUSE_PICKED_SEED = {
+  'P1|Forming': '2026-12-14T06:40:00Z', 'P1|Sizing': '2026-12-14T06:40:00Z', 'P1|TH': '2026-12-14T06:40:00Z',
+};
+function inUsePickedAfterLot(machine, category, lot) {
+  const at = rollInUsePickedAt[machine + '|' + category] || ROLL_INUSE_PICKED_SEED[machine + '|' + category];
+  const lotMs = lot && lot.at ? Date.parse(lot.at) : NaN;
+  return !!(at && isFinite(lotMs) && Date.parse(at) > lotMs);
+}
 function sizeChangeEntryResolved(e) {
   const current = inUseSetOnMachineForCategory(e.machine, e.category);
   if (current && rollSetFgKey(current) === e.fgKey) return true; // เลือกแล้ว
+  const lot = ((fgRunningCache[toISODate(new Date())] || {}).latestByMachine || {})[e.machine];
+  if (current && inUsePickedAfterLot(e.machine, e.category, lot)) return true; // เพิ่งเปลี่ยนชุดหลังล็อตล่าสุด
   // ขนาดนี้ไม่มีชุดผูกกับเครื่องนี้อีกแล้ว (แก้ทะเบียนไป) — ถามต่อก็เลือกไม่ได้ ปล่อยไป
   return !inUseSetsForMachine(e.machine)
     .some(s => (parseSizeRollName(s).category || '') === e.category && rollSetFgKey(s) === e.fgKey);
@@ -5491,7 +5507,10 @@ function setInUseRollForMachine(machine, setName, colorKey, forceSet, silent) {
     const k = setName + '|' + colorKey;
     rollColorStatus[k] = 'inuse';
     // ระบุเครื่องให้ชัดเสมอ (ยกเว้นแท็บชุดที่ยังไม่ผูกเครื่อง) จะได้ไม่เหลือกรณี "ไม่ระบุ = ทุกเครื่องที่ผูกไว้"
-    if (machine !== INUSE_UNASSIGNED) rollColorActiveMachine[k] = machine;
+    if (machine !== INUSE_UNASSIGNED) {
+      rollColorActiveMachine[k] = machine;
+      rollInUsePickedAt[machine + '|' + (parseSizeRollName(setName).category || '')] = new Date().toISOString();
+    }
     cleared = clearInUseMachineConflicts(setName, colorKey);
     inUsePickerNotice = inUseConflictNotice(cleared, setName);
   }
@@ -5556,7 +5575,7 @@ function snapshotRollStatusState() {
   // เก็บคิว "รอเลือกชุด" ไปด้วย — ตอนกดยกเลิกแล้วคืนสถานะกลับ คิวต้องกลับมาค้างเหมือนเดิม
   // ไม่งั้นจะกลายเป็นว่าชุดกลับไปเป็นของเดิมแต่คิวถูกเคลียร์ไปแล้ว (ข้อมูลสองที่ไม่ตรงกัน)
   return { status: JSON.stringify(rollColorStatus), machine: JSON.stringify(rollColorActiveMachine),
-           queue: JSON.stringify(rollSizeChangeQueue) };
+           queue: JSON.stringify(rollSizeChangeQueue), pickedAt: JSON.stringify(rollInUsePickedAt) };
 }
 
 function openReleasedStatusDialog(cleared, reasonText, revertSnapshot) {
@@ -5649,6 +5668,7 @@ function cancelReleasedStatuses() {
     rollColorStatus = JSON.parse(releasedStatusRevert.status);
     rollColorActiveMachine = JSON.parse(releasedStatusRevert.machine);
     if (releasedStatusRevert.queue) rollSizeChangeQueue = JSON.parse(releasedStatusRevert.queue);
+    if (releasedStatusRevert.pickedAt) rollInUsePickedAt = JSON.parse(releasedStatusRevert.pickedAt);
     persistState();
   }
   releasedStatusPending = [];
@@ -17347,6 +17367,9 @@ function setRollColorStatus(colorKey, status) {
 // ใช้แสดงในการ์ด "ชุด Roll กำลังใช้งาน" หน้า Dashboard — ถ้าไม่ได้เลือกไว้ จะ fallback ไปแสดงทุกเครื่องที่ผูกกับ Size Roll นี้แทน
 let rollColorActiveMachine = {};
 function rollColorActiveMachineFor(setName, colorKey) { return rollColorActiveMachine[setName + '|' + colorKey] || null; }
+// เวลาที่เลือกชุด "กำลังใช้งาน" ล่าสุดของ 'เครื่อง|หมวด' (ISO) — ใช้เทียบกับล็อตผลิตล่าสุดของเครื่องนั้น
+// เลือกหลังล็อตล่าสุด = เพิ่งเปลี่ยนชุด ยังไม่มีล็อตของขนาดใหม่ → ห้ามเอาล็อตเก่ามาถามให้เลือกชุดเดิมกลับ (ดู machineSizeChangeChecks)
+let rollInUsePickedAt = {};
 function setRollColorActiveMachine(colorKey, machine) {
   if (!selectedRollSet) return;
   const k = selectedRollSet + '|' + colorKey;
@@ -17727,7 +17750,7 @@ function requestReloadAllDevices() {
 
 function buildStateSnapshot() {
   return {
-    toolingData, extraRollSets, rollSetOrder, rollSetPalettes, rollColorSeq, rollSetMachines, rollSetStatus, rollColorStatus, rollSetNote, rollColorActiveMachine, rollSetCategoryTemplates, rollLifeSpec, sqSetStatus, sqSetStatusAt, sqSetNote, userDevices, sqSetMachine, sqSizeMachines, sqExtraSizes, sawProblemLog, sawInspections,
+    toolingData, extraRollSets, rollSetOrder, rollSetPalettes, rollColorSeq, rollSetMachines, rollSetStatus, rollColorStatus, rollSetNote, rollColorActiveMachine, rollInUsePickedAt, rollSetCategoryTemplates, rollLifeSpec, sqSetStatus, sqSetStatusAt, sqSetNote, userDevices, sqSetMachine, sqSizeMachines, sqExtraSizes, sawProblemLog, sawInspections,
     planTasks, planTaskSeq, companyHolidays, companyHolidaySeq, planDayEndTime, planDayWorker, teamMembers, teamSeq,
     dailyStatusByDate, dailyActualTimes, dailyChecklistTasks, dailyChecklistSeq, dailyAutoContinuedDates,
     dailyPieceStatus, rollSizeLog, rollSizeLogSeq, dailyPauseLog, dailyPauseLogSeq,
@@ -18193,6 +18216,7 @@ function applyState(saved) {
   if (Array.isArray(saved.sawProblemLog)) sawProblemLog = saved.sawProblemLog;
   if (saved.sawInspections && typeof saved.sawInspections === 'object') sawInspections = saved.sawInspections;
   if (saved.rollColorActiveMachine) rollColorActiveMachine = saved.rollColorActiveMachine;
+  if (saved.rollInUsePickedAt && typeof saved.rollInUsePickedAt === 'object') rollInUsePickedAt = saved.rollInUsePickedAt;
   if (saved.rollSetCategoryTemplates) rollSetCategoryTemplates = saved.rollSetCategoryTemplates;
   if (saved.rollLifeSpec) rollLifeSpec = saved.rollLifeSpec;
   if (saved.rollRunColor) rollRunColor = saved.rollRunColor;
