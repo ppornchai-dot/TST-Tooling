@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-14.1';
+const APP_BUILD = '2026-12-14.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -25849,13 +25849,83 @@ document.addEventListener('click', function(ev) {
 // หน้าที่เปิดค้างไว้ข้ามจุดเปลี่ยนวันทำงาน (05:00 ที่กะดึกจบ) ต้องขยับตามเอง
 // ไม่งั้นช่างกะดึกที่เปิดหน้าไว้ทั้งกะจะค้างอยู่วันเดิมจนกว่าจะรีเฟรชเอง
 let lastDailyTodayIso = dailyOpenDateIso();
-setInterval(() => {
+// วันพลิกแล้ว: คนที่ดู "วันนี้" ค้างไว้ต้องถูกพาไปวันนี้ใหม่ด้วย
+// (เดิมแค่ clamp ให้อยู่ใน 3 วันของช่าง — วันเก่ายังเป็น "วันทำงานก่อน" อยู่ในช่วง จึงค้างวันเก่าทั้งวัน
+//  เช่นมือถือช่างขัด Roll เปิดค้างไว้ตั้งแต่ศุกร์ 11 ธ.ค. มาเปิดดูวันจันทร์ 14 ธ.ค. ยังขึ้น 11 ธ.ค.)
+// เช็คทั้งทุก 1 นาที และทันทีที่กลับมาเปิดหน้าจอ/แท็บ — มือถือหยุดตัวจับเวลาไว้ตอนจอดับ
+function dailyRolloverCheck() {
   const iso = dailyOpenDateIso();
   if (iso === lastDailyTodayIso) return;
+  const prevToday = lastDailyTodayIso;
   lastDailyTodayIso = iso;
+  if (dailyViewDate === prevToday) dailyViewDate = iso;
   if (isDailyTechRole()) dailyViewDate = clampDailyTechDate(dailyViewDate);
   renderDailyTasks();
-}, 60000);
+}
+setInterval(dailyRolloverCheck, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) dailyRolloverCheck(); });
+window.addEventListener('pageshow', dailyRolloverCheck);
+window.addEventListener('focus', dailyRolloverCheck);
+
+// ─── นาฬิกาของเครื่องไม่ตรงกับเวลาไทย ─────────────────────────────────────────────
+// แอปใช้วันเวลาของเครื่องเอง (วันนี้ของหน้างานประจำวัน / เวลาเริ่ม-จบงานที่บันทึก)
+// เจอจริง 14 ธ.ค. 69: มือถือช่างขัด Roll ตั้งเวลาไว้เร็วกว่าเวลาไทย 7 ชม. — บันทึกจบงาน 16:48 แต่จริงคือ 09:48
+// และหน้างานประจำวันเปิดผิดวัน → เทียบกับเวลาจาก server ของหน้าเว็บเอง (header Date) แล้วเตือนให้ตั้งเวลาเครื่องใหม่
+// ไม่ได้เรียก API ระบบผลิต (เป็นแค่ HEAD ไฟล์หน้าเว็บของเราเอง) · เช็คตอนเปิดและตอนกลับมาเปิดจอ ไม่ถี่กว่า 2 นาที
+const DEVICE_CLOCK_TH_OFFSET_MIN = 7 * 60;
+const DEVICE_CLOCK_TOLERANCE_MIN = 5;
+let deviceClockCheckedAt = 0;
+async function checkDeviceClock(force) {
+  if (typeof EMBED_VIEW !== 'undefined' && EMBED_VIEW) return;
+  if (!force && deviceClockCheckedAt && Date.now() - deviceClockCheckedAt < 2 * 60000) return;
+  deviceClockCheckedAt = Date.now();
+  let serverMs = null;
+  try {
+    const t0 = Date.now();
+    const res = await fetch(location.pathname + '?clock=' + t0, { method: 'HEAD', cache: 'no-store' });
+    const h = res.headers.get('date');
+    if (h) serverMs = Date.parse(h) + (Date.now() - t0) / 2;
+  } catch (e) { return; }
+  if (serverMs == null || isNaN(serverMs)) return;
+  const dev = new Date();
+  // เวลาบนหน้าปัดของเครื่อง เทียบกับเวลาบนหน้าปัดตามเวลาไทย (นาทีนับจาก epoch แบบไม่มีเขตเวลา)
+  const devWallMin = Math.floor(Date.UTC(dev.getFullYear(), dev.getMonth(), dev.getDate(), dev.getHours(), dev.getMinutes()) / 60000);
+  const thWallMin = Math.floor((serverMs + DEVICE_CLOCK_TH_OFFSET_MIN * 60000) / 60000);
+  const diffMin = devWallMin - thWallMin;
+  if (Math.abs(diffMin) < DEVICE_CLOCK_TOLERANCE_MIN) { hideDeviceClockNotice(); return; }
+  showDeviceClockNotice(dev, new Date(thWallMin * 60000), diffMin);
+}
+function deviceClockFmt(y, mo, d, h, mi) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d} ${THAI_MONTHS_ABBR[mo]} ${p(h)}:${p(mi)}`;
+}
+function showDeviceClockNotice(dev, thUtc, diffMin) {
+  const devTxt = deviceClockFmt(dev.getFullYear(), dev.getMonth(), dev.getDate(), dev.getHours(), dev.getMinutes());
+  const thTxt = deviceClockFmt(thUtc.getUTCFullYear(), thUtc.getUTCMonth(), thUtc.getUTCDate(), thUtc.getUTCHours(), thUtc.getUTCMinutes());
+  const a = Math.abs(diffMin), hh = Math.floor(a / 60), mm = a % 60;
+  const gap = (hh ? hh + ' ชม. ' : '') + (mm ? mm + ' นาที' : '');
+  let el = document.getElementById('device-clock-notice');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'device-clock-notice';
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:9998;width:min(94vw,480px);box-sizing:border-box;' +
+      'padding:10px 14px;border-radius:10px;border:2px solid var(--red);background:#FFECEC;color:#8A1F1F;' +
+      'font-size:13px;line-height:1.55;box-shadow:0 6px 24px rgba(0,0,0,.2);cursor:pointer;';
+    el.title = 'แตะเพื่อเช็คเวลาเครื่องอีกครั้ง';
+    el.onclick = () => checkDeviceClock(true);
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<b>⚠ เวลาในเครื่องนี้ไม่ตรงกับเวลาไทย</b> (${diffMin > 0 ? 'เร็วไป' : 'ช้าไป'} ${gap.trim()})<br>` +
+    `เครื่องนี้: <b>${devTxt}</b> · เวลาไทยจริง: <b>${thTxt}</b><br>` +
+    `วันที่ในหน้างาน และเวลาเริ่ม/จบงานที่กดจากเครื่องนี้จะผิด — ให้ตั้งค่าเครื่อง: วันที่และเวลา → <b>ตั้งอัตโนมัติ</b> และเขตเวลา <b>กรุงเทพ (GMT+7)</b> แล้วแตะที่นี่`;
+}
+function hideDeviceClockNotice() {
+  const el = document.getElementById('device-clock-notice');
+  if (el) el.remove();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDeviceClock(); });
+window.addEventListener('pageshow', () => checkDeviceClock());
+setTimeout(() => checkDeviceClock(true), 1500);
 
 function renderDailyTasks() {
   try { refreshHelpPolishBtn(); } catch (e) { /* ปุ่มพังก็ไม่ให้กระทบการวาดหน้า */ }
