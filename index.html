@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-14.5';
+const APP_BUILD = '2026-12-14.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -27071,6 +27071,8 @@ function renderHistoryCalendar(records, fromIso, toIso, typeKey) {
         <span style="font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;line-height:1.6;flex-shrink:0;
                background:${meta.color};color:#fff;">${meta.icon}</span>
         ${historyGrinderChip(g.grinder, true)}
+        ${g.items.some(x => x.atCnc) ? `<span title="แต่งที่เครื่อง CNC" style="font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;line-height:1.6;flex-shrink:0;
+               color:var(--accent);background:var(--accent-glow);box-shadow:inset 0 0 0 1px var(--accent);">CNC</span>` : ''}
         <span style="min-width:0;${codes.length ? 'white-space:normal;word-break:break-word;color:var(--text-1);font-weight:700;' : 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2);font-weight:600;'}">${
           escapeHtmlAttr(setShort)}</span>
         ${cat ? `<span title="${escapeHtmlAttr(cat)}" style="font-size:9px;font-weight:800;color:var(--text-3);flex-shrink:0;">${
@@ -27181,7 +27183,12 @@ function renderHistory() {
   const rowHtml = r => `
     <tr>
       <td class="muted">${escapeHtmlAttr(fmtDateThai(parseISODate(r.date)))}</td>
-      <td>${escapeHtmlAttr(r.typeLabel)}</td>
+      <td>${r.atCnc
+        // งานแต่ง SQ ที่ทำที่ CNC — ป้ายสีฟ้า (สีเดียวกับป้าย "แต่งที่ CNC" บน Dashboard) แยกจากงานแต่งที่เครื่อง SQ ให้เห็นชัด
+        ? `แต่ง Roll SQ <span style="display:inline-block;font-size:11px;font-weight:800;padding:1px 8px;border-radius:99px;white-space:nowrap;
+            background:var(--accent-glow);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);"
+            title="งานแต่งชุด Roll SQ นี้ย้ายไปทำที่เครื่อง CNC">⚙ ทำที่ CNC</span>`
+        : escapeHtmlAttr(r.typeLabel)}</td>
       <td>${escapeHtmlAttr(r.tooling)}</td>
       ${showMc ? `<td class="muted" style="white-space:nowrap;">${escapeHtmlAttr(r.machine || '—')}</td>` : ''}
       <td>${escapeHtmlAttr(r.detail)}${r.sawThick ? ` <span style="font-size:11px;font-weight:800;padding:0 7px;border-radius:99px;white-space:nowrap;
