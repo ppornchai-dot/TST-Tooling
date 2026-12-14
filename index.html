@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-14.3';
+const APP_BUILD = '2026-12-14.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -6127,7 +6127,7 @@ function dashRollWorkingChipHtml(e, accentVar, bgVar) {
     style="display:flex;align-items:center;gap:9px;padding:8px 11px;border-radius:8px;cursor:pointer;
            border:${style.border};background:${style.bg};margin-bottom:6px;transition:filter .12s;"
     onmouseover="this.style.filter='brightness(0.97)'" onmouseout="this.style.filter='none'"
-    title="${escapeHtmlAttr((e.taskId ? 'ไปที่งานประจำวัน' + (e.firstDate ? ' วันที่ ' + fmtDateThai(parseISODate(e.firstDate)) : '')
+    title="${escapeHtmlAttr(e.jumpTitle || (e.taskId ? 'ไปที่งานประจำวัน' + (e.firstDate ? ' วันที่ ' + fmtDateThai(parseISODate(e.firstDate)) : '')
       : 'ดูรายละเอียดในทะเบียน Tooling')
       + (e.insert || e.unit || e.cat === 'done' ? '' : ' · กดเริ่มค้างไว้ ' + e.doing + ' ชิ้น'
           + ' · งานที่เหลือคิดเป็นสัดส่วนของเวลาต่อชิ้น ชิ้นที่ทำได้ครึ่งเดียวนับเป็น 0.5 ชิ้น'))}">
@@ -6898,7 +6898,26 @@ function dashSqPlanEntry(e, inSqCard) {
     set: (inSqCard === true ? '' : 'Roll SQ ') + (h ? String(h.sizeSq || '').trim() + ' ' + sqSetOrdinalLabel(h) : 'ชุดที่ถูกลบไปแล้ว'),
     colorLabel: h ? cm.label : '', dot: cm.dot };
   out.actionHtml = sqMoveTagHtml(out, inSqCard === true);
+  // ชุด SQ ที่แต่งที่ CNC แล้วขัด Roll เสร็จ — กดแล้วไปที่งานแต่งของ CNC แทนงานขัด (ผู้ใช้ขอ 14 ธ.ค. 69)
+  // OD ล่าสุดที่วัดได้หลังแต่งอยู่ในแถวงาน CNC ส่วนงานขัดไม่มีค่า OD ให้ดู
+  if (out.cat === 'done' && out.workType === 'polish') {
+    const ct = sqCncDressTaskFor(e.set);
+    if (ct) {
+      const d = taskDisplayDate(ct);
+      out.jumpAttr = jsCallAttr('goToDailyTask', ct.id, d, 'cnc');
+      out.jumpTitle = 'ไปที่งานแต่งที่ CNC วันที่ ' + fmtDateThai(parseISODate(d)) + ' — ดู OD ล่าสุดหลังแต่ง';
+    }
+  }
   return out;
+}
+// งานแต่งชุด Roll SQ ที่ CNC ครั้งล่าสุด (ไม่นับงานในอนาคต) — ใช้พาไปดู OD หลังแต่ง
+function sqCncDressTaskFor(planSet) {
+  const today = dailyTodayIso();
+  const list = (planTasks || []).filter(t => t && t.workType === 'cnc' && !t.otherWork && t.rollSet === planSet
+    && taskDisplayDate(t) <= today);
+  if (!list.length) return null;
+  return list.sort((a, b) => taskDisplayDate(b).localeCompare(taskDisplayDate(a))
+    || String(b.startTime || '').localeCompare(String(a.startTime || '')))[0];
 }
 function sqMoveTagHtml(e, inSqCard) {
   // งานขัดต่อจาก CNC: ป้ายเฉพาะในการ์ดของ Roll SQ (การ์ดชุด Roll กำลังขัดเป็นงานขัดอยู่แล้ว ไม่ต้องบอกซ้ำ)
