@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-14.4';
+const APP_BUILD = '2026-12-14.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -26662,7 +26662,7 @@ function collectHistoryRecords() {
         const minutes = override != null ? override : (roll ? (parseFloat(roll[field]) || 0) : 0);
         const sk = historyShiftKeyForTime(entry.startTime, t.workType)
           || (t.shift === 'both' ? 'unknown' : (t.shift || 'unknown'));
-        records.push({
+        const rec = {
           date: dateIso, wo: taskId, typeKey: t.workType,
           typeLabel: planWorkTypeShortLabel(t.workType),
           // Roll SQ / ใบเลื่อย / มีดสลิตเตอร์ เก็บชื่อชุดเป็นคีย์ภายใน (เช่น SQ:SQS-…) — แปลงเป็นชื่อที่อ่านได้ก่อนแสดง
@@ -26706,7 +26706,13 @@ function collectHistoryRecords() {
           // กะยึดเวลาที่กดเริ่มจริง ถ้าไม่มีเวลาเริ่มจึงถอยไปใช้กะของงานตามแผน
           shiftKey: sk,
           sortKey: dateIso + ' ' + historyShiftRank(sk) + ' ' + String(historyDayOrderMin(entry.startTime) + 1).padStart(4, '0') + ' ' + String(seq).padStart(3, '0'),
-        });
+        };
+        records.push(rec);
+        // งานแต่งชุด Roll SQ ที่ย้ายไปทำที่ CNC — ลงประวัติในแท็บ "แต่ง Roll SQ" ด้วย (ผู้ใช้ขอ 14 ธ.ค. 69)
+        // ยังอยู่ในแท็บแต่ง Roll (CNC) ตามเดิม · หน้าประวัติดูทีละแท็บ จึงไม่นับซ้ำในหน้าเดียวกัน
+        if (t.workType === 'cnc' && isSqPlanSet(t.rollSet)) {
+          records.push({ ...rec, typeKey: 'sq', typeLabel: 'แต่ง Roll SQ · ทำที่ CNC', atCnc: true });
+        }
       });
     });
   });
