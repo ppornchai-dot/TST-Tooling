@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-14.7';
+const APP_BUILD = '2026-12-14.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8332,7 +8332,12 @@ function planAutoTaskAtQueueEnd(workType, rollSet, rollIds, rolls, minutesList, 
     const now = at && !isNaN(at) ? at : new Date();
     const nowDate = toISODate(now);
     const nowTime = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-    const q = planQueueEndFor(workType, nowDate, shiftKey);
+    // ท้ายคิว "ทั้งเส้น" ไม่ใช่แค่ท้ายงานของวันนี้ — งานที่ระบบวางเองต้องต่อหลังงานที่วางไว้ก่อนเสมอ
+    // เจอจริง 14 ธ.ค. 69: งานขัด GI 3"x1-1/2" ที่ระบบเพิ่งวาง ไปต่อท้ายงานที่เริ่มวันที่ 14 (จบ 15 ธ.ค. 08:14)
+    // ซึ่งอยู่กลางคิว แล้ว autoFixPlanSequencing ดันงานขัด GI 4"x4" ที่วางไว้ก่อนให้ไปอยู่หลัง = แทรกคิว
+    const qDay = planQueueEndFor(workType, nowDate, shiftKey);
+    const qAll = planQueueTailFor(workType, shiftKey);
+    const q = qAll && (qAll.date + ' ' + qAll.time) > (qDay.date + ' ' + qDay.time) ? qAll : qDay;
     if (q.date > nowDate || (q.date === nowDate && q.time > nowTime)) { date = q.date; startTime = q.time; }
     else {
       // นอกเวลากะ (พัก/เลิกงาน/วันหยุด) เลื่อนไปต้นช่วงทำงานถัดไปให้
@@ -14981,6 +14986,23 @@ function planDayHasWork(workType, dateIso) {
 // จุดเริ่มของงานใหม่ = "ต่อจากงานสุดท้ายของวันที่กดเพิ่ม" เท่านั้น
 // ไม่ไปเทียบกับท้ายคิวรวมของประเภทงานอีกแล้ว — กดเพิ่มวันที่ 20 ก็ต้องได้วันที่ 20
 // จะเลื่อนเป็นวันถัดไปเฉพาะกรณีที่วันนั้นเต็มจริง (เลยหน้าต่างกะ + OT ที่มีแล้ว) ซึ่ง advanceToShiftWindow จัดการให้
+// จุดต่อท้ายของงานที่จบช้าที่สุดในคิวของประเภทงานนี้ (ทุกวัน) — ใช้กับงานที่ระบบวางเอง
+// (ฟอร์มเพิ่มงานยังใช้ planQueueEndFor ตามวันที่ผู้ใช้เลือก) · ไม่มีงานเลย = null
+function planQueueTailFor(workType, shiftKey) {
+  const sched = planScheduleShiftFor(workType, shiftKey);
+  const keyOf = t => (t.endDate || t.date) + ' ' + t.endTime;
+  // งานขัดกะดึกเป็นคิวของอีกคน — ไม่นับรวมกับคิวกะเช้า (และกลับกัน)
+  const lane = workType === 'polish' ? (shiftKey === 'night' ? 'night' : 0) : null;
+  let last = null;
+  planTasks.forEach(t => {
+    if (!planQ(t, workType) || !t.endTime || t.endTime === '—') return;
+    if (lane !== null && planTaskLane(t) !== lane) return;
+    if (!last || keyOf(t) > keyOf(last)) last = t;
+  });
+  if (!last) return null;
+  const fixed = nextValidPlanContinuePoint(sched, last.endDate || last.date, last.endTime, last.otCapMinutesByShift, workType);
+  return advanceToShiftWindow(sched, fixed.date, fixed.time, last.otCapMinutesByShift, workType);
+}
 function planQueueEndFor(workType, dateIso, shiftKey) {
   const shift = SHIFTS[shiftKey] || SHIFTS.morning;
   // วันที่เลือกยังไม่มีงานเลย → เริ่มต้นกะของวันนั้นเสมอ (กะเช้า = 08:00)
