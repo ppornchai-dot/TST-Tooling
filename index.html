@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-14.8';
+const APP_BUILD = '2026-12-14.9';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5891,7 +5891,15 @@ function dashRunTimeHtml(runPieces, planMin, planRange) {
   if (!withAt.length) return '';
   const running = withAt.filter(x => x.entry.status === 'in_progress');
   const pick = (running.length ? running : withAt).reduce((a, b) => (b.at < a.at ? b : a));
-  const parts = [escapeHtmlAttr('เริ่ม ' + pick.entry.startTime)];
+  // ชิ้นที่กำลังทำอยู่ (ผู้ใช้ขอ 14 ธ.ค. 69) — ไม่มีชิ้นที่ทำอยู่ = ชิ้นที่พักงานไว้
+  const names = [...new Set((running.length ? running : withAt).map(x => {
+    const r = x.idx != null ? getMatchingRollsForPlan(x.t.rollSet, x.t.rollColor)[x.idx] : null;
+    const n = r && r.name ? String(r.name) : '';
+    return n && isSqPlanSet(x.t.rollSet) && !/^no\./i.test(n) ? 'No.' + n : n;
+  }).filter(Boolean))];
+  const parts = [];
+  if (names.length) parts.push('<b style="color:var(--text-1);">' + (running.length ? 'ทำชิ้น ' : 'พักชิ้น ') + escapeHtmlAttr(names.join(', ')) + '</b>');
+  parts.push(escapeHtmlAttr('เริ่ม ' + pick.entry.startTime));
   if (running.length) {
     parts.push(`<span class="daily-run-min" data-at="${pick.at}" data-tid="${escapeHtmlAttr(pick.t.id)}"
       data-start="${escapeHtmlAttr(pick.entry.startTime)}" data-std="${planMin || ''}" data-paused="${Math.max(0, parseFloat(pick.entry.pausedMin) || 0)}"
@@ -5967,7 +5975,7 @@ function getWorkingRollEntries(workType) {
       // คนที่ลงมือทำจริง (กดเริ่ม/กดจบชิ้นในรอบนี้) — แผนแต่ง/ขัด Roll ส่วนใหญ่ไม่ได้ระบุช่างไว้
       const p = pieces[idx] || {};
       if (p.status) dashWhoAdd(e.whoSet, p.status === 'done' ? (p.doneBy || p.startBy) : p.startBy);
-      if ((p.status === 'in_progress' || p.status === 'paused') && p.startTime) e.runPieces.push({ t, entry: p });
+      if ((p.status === 'in_progress' || p.status === 'paused') && p.startTime) e.runPieces.push({ t, entry: p, idx });
     });
     dashWhoAdd(e.whoSet, dashTaskWorkerName(t));
     e.planMin += Number(t.totalTime) || 0;
