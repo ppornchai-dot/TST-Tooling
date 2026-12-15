@@ -2611,7 +2611,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-15.10';
+const APP_BUILD = '2026-12-15.11';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7916,7 +7916,16 @@ function sawRemovedAtText(r, limitMs) {
   if (!p || !p.rounds) return '';
   const lim = limitMs != null && isFinite(limitMs) ? limitMs : Date.now();
   const rd = p.rounds.find(x => !x.isOpen && x.endedAt && Date.parse(x.endedAt) <= lim);
-  return rd ? 'ถอด ' + prodSqFmtTime(rd.endedAt) : '';
+  if (!rd) return '';
+  // ใช้ล่าสุด = รอบที่ถอดนี้ · สะสม = ยอดตั้งต้นในทะเบียน + ทุกรอบจากระบบผลิตจนถึงรอบนี้ (ผู้ใช้ขอ 15 ธ.ค. 69)
+  const endMs = Date.parse(rd.endedAt);
+  const upTo = p.rounds.filter(x => Date.parse(x.startedAt || x.endedAt || '') <= endMs);
+  const cumT = sawBaselineTons(r) + upTo.reduce((n, x) => n + (Number(x.kg) || 0), 0) / 1000;
+  const cumPcs = upTo.reduce((n, x) => n + (Number(x.pcs) || 0), 0);
+  const fmtT = t => t.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return 'ถอด ' + prodSqFmtTime(rd.endedAt)
+    + ' · ใช้ล่าสุด ' + prodSqTons(rd.kg) + ' ตัน' + (rd.pcs ? ' (' + Number(rd.pcs).toLocaleString() + ' เส้น)' : '')
+    + ' · สะสม ' + fmtT(cumT) + ' ตัน' + (cumPcs ? ' (' + cumPcs.toLocaleString() + ' เส้น)' : '');
 }
 function sawSetLabel(r) {
   return 'ใบเลื่อย รหัส ' + (r.id || '—') + (sawMachineOf(r) ? ' · เครื่อง ' + sawMachineOf(r) : '');
