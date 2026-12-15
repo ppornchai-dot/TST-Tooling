@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-15.2';
+const APP_BUILD = '2026-12-15.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -24970,14 +24970,79 @@ function pieceEntryFor(dateIso, taskId, rollIdx) {
 function getDailyPieceEntry(taskId, rollIdx) {
   return pieceEntryFor(dailyStatusDateFor(taskId), taskId, rollIdx);
 }
+// ─── กดเริ่ม/จบงานจากหน้าวันทำงานถัดไป → ลงเป็นงานของวันนี้ (ผู้ใช้ขอ 15 ธ.ค. 69) ───────────────
+// เดิมกดจากหน้าวันถัดไปแล้วบันทึกอยู่ใต้วันตามแผน งานที่ทำไปแล้ววันนี้จึงไปโผล่เป็น "เสร็จ" ของพรุ่งนี้
+// ตอนนี้: ย้ายทั้งใบมาเริ่ม ณ เวลาที่กด (วันนี้) ก่อนลงสถานะ แล้วงานที่ตามหลังในคิวต่อเวลากันใหม่
+// งานขัด Roll: ต่อแถวเฉพาะงานที่ทำได้จริงติดกัน (เกณฑ์เดียวกับ planPullNowCloseUp)
+// คืน true ถ้าย้าย — ผู้เรียกพาหน้าจอไปวันนี้ด้วย ไม่งั้นงานหายไปจากหน้าที่กำลังดูเฉยๆ
+function planBringTaskToToday(taskId, atMs) {
+  const t = planTasks.find(x => x.id === taskId);
+  if (!t || !t.startTime || t.startTime === '—' || !t.totalTime) return false;
+  const today = dailyTodayIso(new Date(atMs || Date.now()));
+  if (taskDisplayDate(t) <= today) return false;
+  // มีชิ้นที่กดเริ่มไว้ก่อนแล้ว (วันนี้) — เริ่มใบตามเวลาที่กดจริงครั้งแรก ไม่ใช่เวลาที่กดล่าสุด
+  const d0 = taskDisplayDate(t);
+  const earlier = (t.rollIds || []).map(i => (pieceEntryFor(d0, t.id, i) || {}).startAtMs)
+    .filter(v => v > 0 && dailyTodayIso(new Date(v)) === today);
+  const now = new Date(Math.min(atMs || Date.now(), ...earlier));
+  const beforeDays = new Map(planTasks.map(x => [x.id, taskDisplayDate(x)]));
+  const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  const sched = planScheduleShiftFor(t.workType, t.shift);
+  const caps = planDayCapsFor(today, t.workType);
+  const shift = sched === 'both' ? bothModeStartFieldKey(hhmm) : t.shift;
+  const probe = { ...t, date: toISODate(now), startTime: hhmm, shift, otCapMinutesByShift: caps };
+  const adv = advanceToShiftWindow(planTaskSchedShift(probe), probe.date, probe.startTime, caps, t.workType);
+  // ขยับเข้าช่วงทำงานแล้วยังเป็นวันนี้ก็ใช้ (เช่นกดช่วงพักเที่ยง) · กดนอกเวลางาน (ไม่ได้ตั้ง OT) ใช้เวลาที่กดตรงๆ
+  if (taskDisplayDate({ ...probe, date: adv.date, startTime: adv.time }) === today) { probe.date = adv.date; probe.startTime = adv.time; }
+  if (taskDisplayDate(probe) !== today) return false;
+  // งานที่ยังไม่เริ่มของวันนี้เป็นต้นไป ต่อคิวหลังใบนี้ทั้งหมด — รวมงานของวันนี้ที่ตามแผนควรเริ่มไปแล้วแต่ยังไม่ได้ทำ
+  // (ช่างเลือกทำใบนี้ก่อน งานที่ข้ามไปต้องเลื่อนไปหลังใบนี้ ไม่ใช่ทับกันอยู่ช่วงเดียวกัน)
+  const order = planTasks
+    .filter(x => x.workType === t.workType && planSameLane(x, { ...t, shift }) && x.id !== t.id && x.startTime && x.startTime !== '—')
+    .filter(x => !planTaskIsSettled(x) && taskDisplayDate(x) >= today)
+    .sort((a, b) => (a.date + ' ' + a.startTime).localeCompare(b.date + ' ' + b.startTime));
+  t.date = probe.date; t.startTime = probe.startTime; t.shift = shift; t.otCapMinutesByShift = caps;
+  const c = computePlanEnd(t.date, t.startTime, t.totalTime, planTaskSchedShift(t), caps);
+  t.endTime = c.time || '—';
+  t.endDate = c.date || t.date;
+  t.otMinutes = c.otMinutes || 0;
+  t.otMinutesByShift = c.otMinutesByShift || {};
+  syncPlanProgressAfterMove(beforeDays);   // ชิ้นที่เคยกดไว้ใต้วันเดิม ย้ายตามมาด้วย
+  const chain = [t.id];
+  for (const x of order) {
+    if (t.workType === 'polish' && !planPullNowSetReady(x)) break;
+    chain.push(x.id);
+  }
+  const before2 = new Map(planTasks.map(x => [x.id, taskDisplayDate(x)]));
+  rechainPlanTasksAfter(t.id, chain);
+  syncPlanProgressAfterMove(before2);
+  return true;
+}
+// จัดคิวหลังลงสถานะแล้ว — ต้องลงสถานะก่อน ใบที่ย้ายมาจึงถูกตรึงกับเวลาที่กดจริง ไม่โดนดันไปต่อท้ายงานอื่น
+function planAfterBringToToday(moved) {
+  if (!moved) return;
+  const before = new Map(planTasks.map(x => [x.id, taskDisplayDate(x)]));
+  autoFixPlanSequencing();
+  mergeAdjacentPlanTasks();
+  syncPlanProgressAfterMove(before);
+}
+function dailyFollowTaskToToday(moved) {
+  if (!moved) return;
+  const today = dailyTodayIso();
+  if (dailyViewDate !== today) dailyViewDate = today;
+}
 function startDailyPiece(taskId, rollIdx, workerId) {
   if (!canActOnDailyItem(workerId)) return;
   const at = nowHHMM();
   const atMs = Date.now();
   withCloudRetry(() => {
+    // กดจากหน้าวันถัดไป = ทำวันนี้จริง — ย้ายใบมาวันนี้ก่อน สถานะจะได้ลงใต้วันนี้
+    const movedToToday = planBringTaskToToday(taskId, atMs);
+    dailyFollowTaskToToday(movedToToday);
     // ชิ้นที่ถูกตัดข้ามกะ ถือเป็นงานชิ้นเดียว — กดที่แถวไหนก็มีผลกับทุกส่วน
     setPieceStatusForChain(taskId, rollIdx, { status: 'in_progress', startTime: at, startAtMs: atMs,
       endTime: null, doneAtMs: null, pauseReason: null, pausedAt: null });
+    planAfterBringToToday(movedToToday);
     persistState();
     renderDailyTasks();
   });
@@ -25850,6 +25915,9 @@ async function finishDailyPiece(taskId, rollIdx, workerId, fromTaskRow) {
   // แล้วสถานะที่เพิ่งกดหายไปเงียบๆ — อาการที่เห็นคือกดเริ่มแล้วจบงาน สักพักเด้งกลับเป็น "เริ่มงาน" ใหม่
   // ตัวที่ต้องทำซ้ำคือส่วนแก้ข้อมูลเท่านั้น ช่องกรอกขนาด OD ถามไปแล้วข้างบน จะไม่ถามซ้ำ
   withCloudRetry(() => {
+    // กดจบจากหน้าวันถัดไป = ทำวันนี้จริง — ย้ายใบมาวันนี้ก่อน (เกณฑ์เดียวกับกดเริ่ม)
+    const movedToToday = planBringTaskToToday(taskId, endMs);
+    dailyFollowTaskToToday(movedToToday);
     // ข้อมูลถูกแทนทั้งชุดตอนดึงของใหม่มา ตัว task/roll ที่จับไว้ก่อนหน้าจึงเป็นวัตถุคนละตัวกับในข้อมูลใหม่
     // ต้องหาใหม่ทุกครั้งที่ทำซ้ำ ไม่งั้นจะไปแก้วัตถุที่ไม่อยู่ในทะเบียนแล้ว (ค่าที่แก้หายไปเฉยๆ)
     const t2 = planTasks.find(x => x.id === taskId) || task;
@@ -25869,6 +25937,7 @@ async function finishDailyPiece(taskId, rollIdx, workerId, fromTaskRow) {
       ...(rowStart ? { startTime: rowStart } : {}),
       ...(rowStartBy ? { startBy: rowStartBy } : {}),
     });
+    planAfterBringToToday(movedToToday);
     if (fromTaskRow) {
       const timesMap = dailyActualTimes[dailyStatusDateFor(taskId)] || (dailyActualTimes[dailyStatusDateFor(taskId)] = {});
       timesMap[taskId] = { ...(timesMap[taskId] || {}), endTime: endAt };
