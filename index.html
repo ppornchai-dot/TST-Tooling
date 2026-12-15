@@ -2033,6 +2033,7 @@ canvas{display:block;}
             <span aria-hidden="true" style="font-size:18px;">📅</span>
             <span id="daily-daterange-label" style="font-size:19px;font-weight:800;color:var(--text-1);">2 ก.ค. 2569</span>
             <span id="daily-daterange-rel" class="chip chip-blue" style="display:none;"></span>
+            <span id="daily-daterange-ot" class="chip chip-red" style="display:none;font-weight:800;"></span>
           </span>
           <div id="daily-date-popup" class="plan-date-popup" style="display:none;"></div>
         </div>
@@ -2610,7 +2611,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-15.7';
+const APP_BUILD = '2026-12-15.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -26844,6 +26845,28 @@ function renderDailyTasks() {
     const rel = dailyRelativeDayLabel(dailyViewDate);
     relLabel.textContent = rel;
     relLabel.style.display = rel ? '' : 'none';
+  }
+  // ป้าย OT ของวันที่กำลังดู (ผู้ใช้ขอ 15 ธ.ค. 69) — ช่างเห็นเฉพาะประเภทงานของตัวเอง · Admin เห็นทุกประเภทที่ตั้ง OT ไว้
+  const otLabel = document.getElementById('daily-daterange-ot');
+  if (otLabel) {
+    const forced = forcedWorkTypeForRole();
+    const types = forced ? [forced] : Object.keys(PLAN_WORKTYPE_META);
+    const parts = [], tips = [];
+    types.forEach(wt => planDayEndShiftsFor(wt).forEach(k => {
+      const end = planDayEndFor(dailyViewDate, wt, k);
+      const ot = end ? otMinutesFromDayEnd(end, wt, k) : 0;
+      if (!ot) return;
+      const multiShift = planDayEndShiftsFor(wt).length > 1;
+      const name = (forced ? '' : planWorkTypeShortLabel(wt) + ' ') + (multiShift ? SHIFTS[k].label + ' ' : '');
+      parts.push(name + end);
+      const auto = (planDayEndAuto[dailyViewDate] || {})[wt];
+      tips.push(planWorkTypeShortLabel(wt) + ' ' + SHIFTS[k].label + ' เลิก ' + end + ' (OT ' + formatMinutesAsHm(ot).replace('≈ ', '') + ')'
+        + (auto && auto.end === end && k === 'morning' ? ' — ระบบตั้งให้ เพราะเครื่องผลิตเลิกหลัง ' + SAW_AUTO_OT_END + ': '
+          + auto.machines.map(x => x.m + ' ' + x.end).join(', ') : ''));
+    }));
+    otLabel.textContent = parts.length ? 'OT ' + parts.join(' · ') : '';
+    otLabel.title = tips.join('\n');
+    otLabel.style.display = parts.length ? '' : 'none';
   }
   syncDailyDateNavButtons();
 
