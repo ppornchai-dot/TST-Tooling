@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-14.10';
+const APP_BUILD = '2026-12-15.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4310,6 +4310,7 @@ function renderInUseToolingTab() {
 
 function renderDashboardInUseRoll() {
   try { rollAutoFlowKick(); } catch (e) { /* ตรวจไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
+  try { planPullNowKick(); } catch (e) { /* ตรวจไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
   renderInUsePage();   // หน้า "ชุด Roll กำลังใช้งาน" ใช้ข้อมูลชุดเดียวกัน อัปเดตพร้อมกันเสมอ
   // ปุ่มเลือกชุดที่ใช้งาน — เฉพาะ Admin/หัวหน้า ช่างไม่ต้องเห็น (เหมือนสิทธิ์แก้แผนงาน)
   const editBtn = document.getElementById('dash-roll-inuse-edit-btn');
@@ -15130,6 +15131,25 @@ function planTaskActualStart(t) {
            time: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') };
 }
 
+// เวลาจบจริงของใบที่ทำจบครบทุกชิ้นแล้ว — คืนเฉพาะเมื่อจบก่อนเวลาจบตามแผน ({date, time}) ไม่งั้น null
+function planTaskDoneEarlyEnd(t) {
+  if (!t || planTaskProgressState(t) !== 'done') return null;
+  const d = taskDisplayDate(t);
+  let max = 0;
+  for (const i of (t.rollIds || [])) {
+    const e = pieceEntryFor(d, t.id, i) || {};
+    if (!(e.doneAtMs > 0)) return null;      // มีชิ้นที่ไม่รู้เวลาจบจริง — ยึดแผนเดิม
+    if (e.doneAtMs > max) max = e.doneAtMs;
+  }
+  if (!max) return null;
+  const m = /^(\d{1,2}):(\d{2})/.exec(t.endTime || '');
+  if (!m) return null;
+  const planEnd = parseISODate(t.endDate || t.date); planEnd.setHours(+m[1], +m[2], 0, 0);
+  if (max >= planEnd.getTime()) return null;
+  const a = new Date(Math.ceil(max / 60000) * 60000);
+  return { date: toISODate(a), time: String(a.getHours()).padStart(2, '0') + ':' + String(a.getMinutes()).padStart(2, '0') };
+}
+
 // ใบงานที่เวลาเริ่มตามแผน "ถูกตรึงไว้กับเวลาที่เริ่มทำจริง" แล้ว — ตัวไล่ปิดช่วงทับซ้อนต้องไม่ดันกลับ
 // ไม่งั้นพอ reanchorPlanTaskToActual ย้ายมาตามความจริง ตัวไล่จะดันกลับไปที่เดิมทันที
 function planTaskStartPinnedToActual(t) {
@@ -15272,7 +15292,10 @@ function autoFixPlanSequencing() {
         // กันงานถัดไปมี startTime ค้างอยู่ตรงจุดที่ยังไม่ถึงเวลาเริ่มกะจริง (แม้ endTime ที่คำนวณได้จะถูกต้องอยู่แล้วเพราะ computePlanEnd ข้ามช่วงว่างให้เองก็ตาม แต่ startTime ที่แสดงจะดูสับสน)
         // และถ้าจุดที่ได้ไปตกวันหยุด (อาทิตย์/วันหยุดบริษัท) เลื่อนไปเริ่มกะเช้าของวันทำงานถัดไปแทน (ดู nextValidPlanContinuePoint)
         const schedPrev = planScheduleShiftFor(prev.workType, prev.shift);
-        const target = nextValidPlanContinuePoint(schedPrev, prev.endDate, prev.endTime, prev.otCapMinutesByShift, prev.workType);
+        // งานก่อนหน้าที่ทำจบครบแล้ว "ก่อนเวลาตามแผน" — ช่วงเวลาที่เหลือของมันว่างจริงแล้ว ใช้เวลาจบจริงเป็นจุดต่อ
+        // (ผู้ใช้ขอ 15 ธ.ค. 69: งานวันนี้ทำครบแล้วดึงงานถัดไปมาเริ่มตอนนี้ — ถ้ายึดเวลาจบตามแผน งานที่ดึงมาจะถูกดันกลับ)
+        const prevEnd = planTaskDoneEarlyEnd(prev) || { date: prev.endDate, time: prev.endTime };
+        const target = nextValidPlanContinuePoint(schedPrev, prevEnd.date, prevEnd.time, prev.otCapMinutesByShift, prev.workType);
         const targetDate = target.date, targetTime = target.time;
         // เทียบเป็น "ทับซ้อนจริงไหม" ไม่ใช่แค่ "ต่างจากจุดต่อเนื่องพอดีไหม" — เริ่มพอดี (เท่ากับ) หรือเริ่มทีหลัง (มีช่องว่างที่ตั้งใจเว้นไว้) ถือว่าไม่ทับซ้อน ปล่อยผ่านไม่แก้ให้
         const curKey = cur.date + ' ' + cur.startTime;
@@ -16449,8 +16472,10 @@ function planPullPieceFit(cand, startDate, startTime, shiftKey, caps, dateIso) {
 // เปลี่ยนชุดได้ครั้งเดียวต่อการเติมหนึ่งครั้ง — ของจริงคือถอด/ใส่ Roll บนเครื่อง ไม่ใช่สลับไปมาหลายรอบในวันเดียว
 function planPullForwardPlan(workType, dateIso, shiftKey, otCaps, opts) {
   const allowOtherSet = !!(opts && opts.allowOtherSet);
-  const tail = planDayFreeTail(workType, dateIso, shiftKey, otCaps);
+  // opts.tail = จุดเริ่มที่กำหนดเอง (ดึงงานถัดไปมาเริ่ม "ตอนนี้" — planPullNow) แทนท้ายงานสุดท้ายของวัน
+  const tail = (opts && opts.tail) || planDayFreeTail(workType, dateIso, shiftKey, otCaps);
   if (!tail) return { tail: null, moves: [] };
+  const candFilter = (opts && opts.candFilter) || (() => true);
   // ลำดับในคิวจริง: วันทำงาน + ลำดับเวลาในวันนั้น (08:00 ไล่ไปจนถึง 05:00 ของเช้าวันถัดไป)
   const queueKey = (iso, time) => iso + ' ' + String(historyDayOrderMin(time)).padStart(5, '0');
   const tailKey = queueKey(dateIso, tail.time);
@@ -16470,6 +16495,7 @@ function planPullForwardPlan(workType, dateIso, shiftKey, otCaps, opts) {
     .filter(t => planQ(t, workType) && t.endTime && t.endTime !== '—' && !planTaskIsSettled(t)
       && queueKey(taskDisplayDate(t), t.startTime) > tailKey)
     .filter(t => !sameSetOnly || !lastHere || sameSetAsHere(t))
+    .filter(candFilter)
     // งานขัด Roll กะดึกเป็นวันที่เลือกไว้เอง — เติมกะเช้าไม่ดึงงานกะดึกมา (เติมกะดึกดึงงานกะเช้าวันถัดไปไปได้)
     .filter(t => workType !== 'polish' || shiftKey === 'night' || t.shift !== 'night')
     .sort((a, b) => {
@@ -16644,6 +16670,150 @@ function pullWorkIntoFreeTail(workType, dateIso, shiftKey, otCaps, auto, minFree
 // ตัวเดิมที่ "ถามก่อน" — ยังใช้ตอนบันทึกงานใหม่แล้วเหลือเวลาท้ายวัน
 function maybePullWorkIntoFreeTail(workType, dateIso, shiftKey, otCaps) {
   return pullWorkIntoFreeTail(workType, dateIso, shiftKey, otCaps, false).length > 0;
+}
+
+// ─── งานวันนี้ทำครบแล้ว → ดึงงานถัดไปในคิวมาเริ่ม "ตอนนี้" (ผู้ใช้ขอ 15 ธ.ค. 69) ─────────────
+// เดิมช่างขัดทำงานของวันจบเร็วกว่าแผน งานถัดไปยังค้างอยู่วันพรุ่งนี้ หน้างานเลยว่างทั้งที่ยังมีเวลา
+// ตอนนี้: งานขัด Roll ของวันนี้ (คิวเดียวกัน) จบครบทุกชิ้น · ไม่มีงานกำลังทำ/ค้าง · ยังอยู่ในเวลาทำงานของวันนี้
+//   → ดึงงานถัดไปที่ "ทำได้จริง" มาเริ่มเวลาปัจจุบัน แล้วเติมต่อให้เต็มเวลาที่เหลือของวันด้วยตัวดึงงานเดิม
+//   (ตัดเป็นชิ้น/เศษชิ้นได้ งานที่เหลือของวันต้นทางเลื่อนขึ้นมาต่อกันเอง — applyPlanPullForward)
+// ทำได้จริง = ชุด Roll อยู่สถานะรอขัดแล้ว (ชุดที่ยังใช้งานบนเครื่อง/ยังไม่ได้แต่ง ขัดไม่ได้ ข้ามไป)
+//   ชุด SQ = งานแต่งของชุดนั้นจบครบแล้ว
+const PLAN_PULL_NOW_TYPES = ['polish'];
+const PLAN_PULL_NOW_MIN_GAP = 10;   // งานถัดไปเริ่มในอีกไม่ถึง 10 นาทีอยู่แล้ว ไม่ต้องย้าย
+function planPullNowSetReady(t) {
+  if (!t || t.otherWork) return true;
+  if (isSqPlanSet(t.rollSet)) return !sqDressOpenTasks(t.rollSet, 'sq').length && !sqDressOpenTasks(t.rollSet, 'cnc').length;
+  return rollColorStatusFor(t.rollSet, t.rollColor || NO_COLOR_KEY) === 'waitpolish';
+}
+function planPullNowTaskReady(t) {
+  return !!t && planTaskProgressState(t) === 'wait' && planPullNowSetReady(t);
+}
+// มีชิ้นที่กดเริ่ม/พักค้างอยู่ = ช่างกำลังทำงานอยู่ ไม่ต้องดึงอะไรมา
+function planTaskHasActivePiece(t) {
+  const d = taskDisplayDate(t);
+  return (t.rollIds || []).some(i => { const s = (pieceEntryFor(d, t.id, i) || {}).status; return s === 'in_progress' || s === 'paused'; });
+}
+// keep = false (ตอนเช็กว่ามีงานให้ทำไหม): คิดบนสำเนาแล้วคืนข้อมูลเดิม ไม่แตะแผนจริง
+// keep = true (ตอนลงมือ ภายใน withCloudRetry): แยกใบที่ทำไปบางชิ้นแล้วทิ้งไว้ ให้ applyPlanPullForward ย้ายต่อ
+function planPullNowWork(workType, now, keep) {
+  let snap = null, seq = planTaskSeq;   // สำเนาทำเฉพาะตอนจะแยกใบจริง (ผ่านเงื่อนไขอื่นครบแล้ว) — ไม่หนักทุกครั้งที่วาดหน้า
+  let res = null;
+  try { res = planPullNowWorkInner(workType, now, () => { if (snap == null) { snap = JSON.stringify(planTasks); seq = planTaskSeq; } }); }
+  finally {
+    if (snap != null && (!keep || !res)) { planTasks.length = 0; JSON.parse(snap).forEach(t => planTasks.push(t)); planTaskSeq = seq; }
+  }
+  return res;
+}
+function planPullNowWorkInner(workType, now, beforeMutate) {
+  now = now || new Date();
+  const today = dailyTodayIso(now);
+  if (isPlanDayOff(today)) return null;
+  const caps = planDayCapsFor(today, workType);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const shifts = (PLAN_WORKTYPE_META[workType] || {}).shifts || ['morning'];
+  for (const sh of ['morning', 'night']) {
+    if (!shifts.includes(sh) || !shiftAllowsMinute(sh, nowMin, caps, workType)) continue;
+    const lane = workType === 'polish' ? (sh === 'night' ? 'night' : 'day') : null;
+    const res = withPlanLane(lane, () => {
+      const laneTasks = planTasks.filter(t => planQ(t, workType));
+      const mine = laneTasks.filter(t => taskDisplayDate(t) === today);
+      if (!mine.length) return null;                                   // วันนี้ไม่มีงานของคิวนี้ — ไม่ใช่ "ทำครบแล้ว"
+      if (!mine.every(t => planTaskProgressState(t) === 'done')) return null;
+      if (laneTasks.some(t => planTaskProgressState(t) === 'late' || planTaskHasActivePiece(t))) return null;
+      // งานวันข้างหน้าที่ช่างกดจบไปบางชิ้นแล้ว (กดจากหน้าวันถัดไป) — แยกชิ้นที่เหลือออกเป็นใบใหม่ก่อน
+      // ชิ้นที่จบแล้วอยู่ที่เดิมเป็นประวัติ ส่วนที่เหลือถูกดึงมาเริ่มตอนนี้ได้ตามปกติ
+      laneTasks.filter(t => taskDisplayDate(t) > today && planTaskProgressState(t) === 'doing' && planPullNowSetReady(t))
+        .forEach(t => { beforeMutate(); splitPlanTaskAtDone(t.id); });
+      // จุดเริ่ม = นาทีถัดไป ขยับเข้าช่วงทำงาน (ข้ามพักเที่ยง/พักก่อน OT)
+      const nx = new Date(now.getTime() + 60000);
+      const hhmm = String(nx.getHours()).padStart(2, '0') + ':' + String(nx.getMinutes()).padStart(2, '0');
+      const sched = planScheduleShiftFor(workType, sh);
+      const p0 = nextValidPlanContinuePoint(sched, toISODate(nx), hhmm, caps, workType);
+      const at = advanceToShiftWindow(sched, p0.date, p0.time, caps, workType);
+      if (!at || !at.time || !planTimeInWorkingDay(today, sh, workType, at.date, at.time, caps)) return null;
+      const atMin = hhmmToMinOfDay(at.time);
+      if (atMin == null || !shiftAllowsMinute(sh, atMin, caps, workType)) return null;
+      const startMs = t => { const d = parseISODate(t.date); const m = hhmmToMinOfDay(t.startTime); d.setHours(0, m || 0, 0, 0); return d.getTime(); };
+      const atMs = (() => { const d = parseISODate(at.date); d.setHours(0, atMin, 0, 0); return d.getTime(); })();
+      const ready = planTasks.filter(t => planQ(t, workType) && !planTaskIsSettled(t) && t.endTime && t.endTime !== '—' && planPullNowTaskReady(t))
+        .sort((a, b) => startMs(a) - startMs(b));
+      if (!ready.length || startMs(ready[0]) - atMs < PLAN_PULL_NOW_MIN_GAP * 60000) return null;
+      const endMin = shiftEndWithOtMin(sh, caps, workType);
+      const normMin = atMin < (SHIFTS[sh] || SHIFTS.morning).windows[0].startMin ? atMin + 1440 : atMin;
+      const tail = { date: at.date, time: at.time, caps, freeMinutes: Math.max(0, endMin - normMin), untilTime: planMinToHHMM(endMin) };
+      const { moves } = planPullForwardPlan(workType, today, sh, caps, { tail, candFilter: planPullNowTaskReady });
+      return moves.length ? { workType, shift: sh, lane, today, at, moves } : null;
+    });
+    if (res) return res;
+  }
+  return null;
+}
+// งานที่เหลือในคิวหลังงานที่ดึงมา ต่อเวลากันใหม่ทั้งแถว — ตัวดึงงานเดิมเก็บช่องว่างให้แค่วันต้นทาง
+// งานวันถัดๆ ไปเลยค้างเวลาเดิม (เช่น Sizing จบ 16 ธ.ค. 13:44 แต่ TH ยังรอถึง 17 ธ.ค. 13:44)
+// ต่อเฉพาะงานที่ทำได้จริงติดกัน — เจองานของชุดที่ยังไม่พร้อม (ยังใช้งาน/ยังไม่แต่ง) หยุดตรงนั้น ไม่ดึงข้ามมา
+function planPullNowCloseUp(workType, today) {
+  const lane = planTasks.filter(t => planQ(t, workType) && t.startTime && t.startTime !== '—' && t.totalTime);
+  const key = t => t.date + ' ' + t.startTime;
+  const pulled = lane.filter(t => taskDisplayDate(t) === today && planTaskProgressState(t) === 'wait')
+    .sort((a, b) => ((a.endDate || a.date) + ' ' + a.endTime).localeCompare((b.endDate || b.date) + ' ' + b.endTime));
+  const anchor = pulled[pulled.length - 1];
+  if (!anchor) return 0;
+  const rest = lane.filter(t => t !== anchor && !planTaskIsSettled(t) && key(t) > key(anchor))
+    .sort((a, b) => key(a) !== key(b) ? key(a).localeCompare(key(b)) : (a.id < b.id ? -1 : 1));
+  const order = [anchor.id];
+  for (const t of rest) { if (!planPullNowSetReady(t)) break; order.push(t.id); }
+  const moved = rechainPlanTasksAfter(anchor.id, order);
+  if (moved) { autoFixPlanSequencing(); mergeAdjacentPlanTasks(); }
+  return moved;
+}
+let planPullNowTimer = null;
+function planPullNowKick(delayMs) {
+  if (typeof cloudSyncReady === 'undefined' || !cloudSyncReady || EMBED_VIEW || !currentUser) return;
+  if (planPullNowTimer) return;
+  let has = false;
+  try { has = PLAN_PULL_NOW_TYPES.some(wt => !!planPullNowWork(wt)); } catch (e) { has = false; }
+  if (!has) return;
+  const wait = delayMs != null ? delayMs : 1500 + Math.floor(Math.random() * 4000);
+  planPullNowTimer = setTimeout(() => { planPullNowTimer = null; planPullNowNow(); }, wait);
+}
+function planPullNowNow() {
+  if (!cloudSyncReady) return;
+  if (cloudWriteInFlight || cloudWritePending || cloudReapply) { planPullNowKick(3000); return; }
+  withCloudRetry(() => {
+    // คิดใหม่บนข้อมูลล่าสุดทุกครั้ง — เครื่องอื่นอาจดึงไปแล้ว (รอบทำซ้ำหลังเขียนชน)
+    const done = [];
+    PLAN_PULL_NOW_TYPES.forEach(wt => {
+      const w = planPullNowWork(wt, null, true);
+      if (!w) return;
+      withPlanLane(w.lane, () => { applyPlanPullForward(wt, w.shift, w.moves); planPullNowCloseUp(wt, w.today); });
+      done.push(w);
+    });
+    if (!done.length) return 'noop';
+    persistState();
+    if (currentPage === 'plan') renderCurrentPlanView();
+    if (currentPage === 'daily') renderDailyTasks();
+    try { renderDashboardWorkingRoll(); } catch (e) { /* การ์ดยังไม่ถูกสร้าง */ }
+    showPlanPullNowNotice(done);
+  });
+}
+function showPlanPullNowNotice(done) {
+  const old = document.getElementById('plan-pullnow-notice');
+  if (old) old.remove();
+  if (!notifyKindAllowed('roll')) return;
+  const el = document.createElement('div');
+  el.id = 'plan-pullnow-notice';
+  el.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:3000;max-width:min(380px,calc(100vw - 32px));background:var(--bg-surface);'
+    + 'border:2px solid var(--purple);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px 14px;font-size:13px;color:var(--text-1);';
+  const rows = [];
+  done.forEach(w => w.moves.forEach(mv => rows.push(`<div><b>${escapeHtmlAttr(mv.label)}</b>`
+    + (mv.whole ? '' : ` ${mv.pieceCount}/${mv.ofPieces} ชิ้น`)
+    + ` — ${escapeHtmlAttr(fmtDateThaiShort(parseISODate(mv.fromDate)))} → ${escapeHtmlAttr(mv.startTime)}–${escapeHtmlAttr(mv.endTime)}</div>`)));
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;font-weight:800;color:var(--purple);margin-bottom:4px;">
+      งานวันนี้ทำครบแล้ว — ดึงงานถัดไปมาเริ่มตอนนี้<button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="this.closest('#plan-pullnow-notice').remove()">✕</button></div>
+    <div style="line-height:1.6;">${rows.join('')}</div>`;
+  document.body.appendChild(el);
+  setTimeout(() => { if (el.isConnected) el.remove(); }, 30000);
 }
 
 // ─── งานที่ทำค้างไว้จากวันก่อน → เตือน Admin/หัวหน้า แล้วยกไปวันถัดไป ─────────────
@@ -26030,6 +26200,7 @@ const UI_MY_PHRASES = [
   ['แสดง', 'ပြသ'], [' จาก ', ' / '], ['งานแต่งชุด Roll SQ ที่ย้ายมาทำที่ CNC', 'CNC သို့ ရွှေ့ထားသော Roll SQ ပြုပြင်ခြင်း'],
   ['กดเพื่อโหลดเวอร์ชันล่าสุดใหม่ (ข้ามแคชของเบราว์เซอร์)', 'နောက်ဆုံးဗားရှင်း ပြန်ဖွင့်ရန် နှိပ်ပါ'],
   ['ออกจากระบบ', 'ထွက်ရန်'], ['ช่างขัด Roll', 'Roll ပွတ်တိုက်သူ'],
+  ['งานวันนี้ทำครบแล้ว — ดึงงานถัดไปมาเริ่มตอนนี้', 'ယနေ့အလုပ် ပြီးပါပြီ — နောက်အလုပ်ကို ယခု စတင်ရန် ရွှေ့ထားသည်'],
   // วันที่
   ['ดูได้ 3 วันทำงาน: วันทำงานก่อน · วันนี้ · วันทำงานถัดไป (ใช้ปุ่มก่อนหน้า/ถัดไป)', 'အလုပ်ရက် 3 ရက် ကြည့်နိုင်သည်: ယခင်အလုပ်ရက် · ယနေ့ · နောက်အလုပ်ရက် (ယခင်/နောက် ခလုတ်ကို သုံးပါ)'],
   ['ดูได้ 3 วันทำงาน: วันทำงานก่อน · วันนี้ · วันทำงานถัดไป', 'အလုပ်ရက် 3 ရက် ကြည့်နိုင်သည်: ယခင်အလုပ်ရက် · ယနေ့ · နောက်အလုပ်ရက်'],
@@ -26243,6 +26414,7 @@ function renderDailyTasks() {
   try { refreshHelpPolishBtn(); } catch (e) { /* ปุ่มพังก็ไม่ให้กระทบการวาดหน้า */ }
   // ชุด Roll เดินงานต่อเอง (วางแผนแต่ง/ขัด · แต่งเสร็จ → รอขัด · ขัดเสร็จ → พร้อมใช้) — ตั้งเวลาไว้ ไม่เขียนระหว่างวาด
   try { rollAutoFlowKick(); } catch (e) { /* ตรวจไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
+  try { planPullNowKick(); } catch (e) { /* ตรวจไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
   const tbody = document.getElementById('tbody-daily');
   if (!tbody) return;
 
@@ -28958,6 +29130,7 @@ async function initCloudSync() {
       sawAutoPlanKick();
       sqAutoPlanKick();
       rollAutoFlowKick();
+      planPullNowKick();
       recordUserDevice();
     }
     supabaseClient
