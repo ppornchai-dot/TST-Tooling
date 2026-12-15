@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-15.3';
+const APP_BUILD = '2026-12-15.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11816,6 +11816,8 @@ function renderPlanDayTaskDetailRow(t, colspan, interactive, lockReason, flat) {
 // ส่วนที่ทำในวันถัดไปจะไปโผล่ในวันนั้น ไม่ห้อยอยู่กับวันที่เริ่มงาน — ตั้งใจไม่ตัดข้อมูลจริง เพราะการตัดซ้ำทำให้งานงอกไม่จบ (ต้องพึ่ง pass ล้างซ้ำตอนบูตเท่านั้น)
 // แต่ละส่วนถูก spread ทับ field ของงานจริง (date/startTime/endTime/rollIds/totalTime/rollMinutesOverride ฯลฯ) จึงส่งเข้าตัว render เดิมได้ตรงๆ และ id ยังเป็นของงานจริงเพื่อให้ปุ่มแก้ไข/ลบทำงานกับงานทั้งก้อน
 function planTaskDayParts(t) {
+  // ใบที่ทำจบแล้วและช่วงเวลาถูกตั้งตามที่ทำจริง — ไม่แตกตามเวลามาตรฐาน (ไม่งั้นจะล้นไปโผล่วันถัดไปอีก)
+  if (t.endFitActual && planTaskProgressState(t) === 'done') return [t];
   const scoped = getMatchingRollsForPlan(t.rollSet, t.rollColor);
   const rolls = (t.rollIds || []).map(i => scoped[i]).filter(Boolean);
   if (!rolls.length) return [t];
@@ -15340,6 +15342,8 @@ function refreshPlanTaskEndTimes() {
   let anyChanged = false;
   planTasks.forEach(t => {
     if (!t.date || !t.startTime || t.startTime === '—' || !t.totalTime) return;
+    // ใบที่ทำจบแล้วและช่วงเวลาถูกตั้งตามที่ทำจริง (planApplyEarlyDone) — ไม่ยืดกลับเป็นเวลามาตรฐาน
+    if (t.endFitActual && planTaskProgressState(t) === 'done') return;
     const computed = computePlanEnd(t.date, t.startTime, t.totalTime, planTaskSchedShift(t), t.otCapMinutesByShift || {});
     if (!computed.time) return;
     const newEndDate = computed.date || t.date;
@@ -16774,23 +16778,39 @@ function planPullNowCloseUp(workType, today) {
 // ทั้งที่ทำไปตั้งแต่วันก่อน (เคสจริง: ขัด GS 2"x1" TH / SQ / GI 4"x4" เสร็จ 14 ธ.ค. แต่ยังอยู่ในแผน 15 ธ.ค.)
 // ย้ายเฉพาะใบที่จบครบทุกชิ้นแล้ว ไปเริ่มตามเวลาที่กดเริ่มจริงชิ้นแรก แล้วย้ายบันทึกความคืบหน้าตามไปด้วย
 // เวลาแต่ละชิ้นที่เก็บไว้เป็น ชม.:นาที ซึ่งประกอบวันจากวันของใบ — ย้ายแล้ววันของเวลาจริงจึงถูกต้องขึ้นด้วย
+// ผู้ใช้ขอเพิ่ม 15 ธ.ค. 69: แถบของงานที่ทำจบวันที่ 14 แล้วยังลากเวลาตามมาตรฐานล้นไปโผล่ในช่องวันที่ 15
+// → ใบที่จบแล้วซึ่งช่วงตามแผนล้นข้ามวันไปเลยวันที่ทำจบจริง ให้ช่วงเวลาตามแผน = ช่วงที่ทำจริง (เริ่ม–จบจริง)
+//   ติดธง endFitActual ไว้ ตัวคำนวณเวลาจบใหม่ (refreshPlanTaskEndTimes) จะไม่ยืดกลับ · totalTime (เวลามาตรฐาน) คงเดิม
+const hhmmOfDate = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 function planEarlyDoneMoves(workType) {
   const today = dailyTodayIso();
   const out = [];
   planTasks.forEach(t => {
     if (t.workType !== workType || !t.startTime || t.startTime === '—' || !t.totalTime) return;
     const planDay = taskDisplayDate(t);
-    if (planDay < today || planTaskProgressState(t) !== 'done') return;
-    // ใช้เวลาที่กดจริง (startAtMs) — เวลา ชม.:นาที ที่เก็บไว้เดาวันจากวันของใบ ซึ่งคือวันตามแผนที่ผิดอยู่
-    const ms = (t.rollIds || []).map(i => (pieceEntryFor(planDay, t.id, i) || {}).startAtMs).filter(v => v > 0);
-    if (!ms.length) return;
-    const s = new Date(Math.min(...ms));
-    const a = { date: toISODate(s), time: String(s.getHours()).padStart(2, '0') + ':' + String(s.getMinutes()).padStart(2, '0') };
-    const probe = { ...t, date: a.date, startTime: a.time };
-    const adv = advanceToShiftWindow(planTaskSchedShift(probe), a.date, a.time, t.otCapMinutesByShift || {}, t.workType);
-    probe.date = adv.date; probe.startTime = adv.time;
-    if (taskDisplayDate(probe) >= planDay) return;
-    out.push({ id: t.id, date: adv.date, time: adv.time, from: planDay, to: taskDisplayDate(probe) });
+    if ((planDay < today && (t.endDate || t.date) < today) || planTaskProgressState(t) !== 'done') return;
+    // ใช้เวลาที่กดจริง (startAtMs/doneAtMs) — เวลา ชม.:นาที ที่เก็บไว้เดาวันจากวันของใบ ซึ่งคือวันตามแผนที่ผิดอยู่
+    const ents = (t.rollIds || []).map(i => pieceEntryFor(planDay, t.id, i) || {});
+    if (!ents.length || ents.some(e => !(e.doneAtMs > 0))) return;
+    const starts = ents.map(e => e.startAtMs).filter(v => v > 0);
+    if (!starts.length) return;
+    const s = new Date(Math.min(...starts));
+    const endMs = Math.max(...ents.map(e => e.doneAtMs));
+    const m = /^(\d{1,2}):(\d{2})/.exec(t.endTime || '');
+    if (!m) return;
+    const planEnd = parseISODate(t.endDate || t.date); planEnd.setHours(+m[1], +m[2], 0, 0);
+    if (endMs >= planEnd.getTime()) return;                          // จบช้ากว่าแผน — แผนเดิมไม่ล้นเกินความจริง
+    const probe = { ...t, date: toISODate(s), startTime: hhmmOfDate(s) };
+    const adv = advanceToShiftWindow(planTaskSchedShift(probe), probe.date, probe.startTime, t.otCapMinutesByShift || {}, t.workType);
+    if (taskDisplayDate({ ...probe, date: adv.date, startTime: adv.time }) === taskDisplayDate(probe)) { probe.date = adv.date; probe.startTime = adv.time; }
+    const e = new Date(Math.max(Math.ceil(endMs / 60000) * 60000,
+      parseISODate(probe.date).getTime() + (hhmmToMinOfDay(probe.startTime) + 1) * 60000));
+    const endDate = toISODate(e), endTime = hhmmOfDate(e);
+    const movesDay = taskDisplayDate(probe) < planDay;
+    const spills = (t.endDate || t.date) > endDate;                  // ช่วงตามแผนล้นไปวันหลังวันที่จบจริง
+    if (!movesDay && !spills) return;
+    if (t.date === probe.date && t.startTime === probe.startTime && t.endDate === endDate && t.endTime === endTime) return;
+    out.push({ id: t.id, date: probe.date, time: probe.startTime, endDate, endTime, from: planDay, to: taskDisplayDate(probe) });
   });
   return out;
 }
@@ -16801,11 +16821,8 @@ function planApplyEarlyDone(moves) {
     const t = planTasks.find(x => x.id === mv.id);
     if (!t) return;
     t.date = mv.date; t.startTime = mv.time;
-    const c = computePlanEnd(t.date, t.startTime, t.totalTime, planTaskSchedShift(t), t.otCapMinutesByShift || {});
-    t.endTime = c.time || '—';
-    t.endDate = c.date || t.date;
-    t.otMinutes = c.otMinutes || 0;
-    t.otMinutesByShift = c.otMinutesByShift || {};
+    t.endDate = mv.endDate; t.endTime = mv.endTime;
+    t.endFitActual = true;
   });
   syncPlanProgressAfterMove(beforeDays);
   return moves.length;
