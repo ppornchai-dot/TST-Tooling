@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-15.4';
+const APP_BUILD = '2026-12-15.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11763,6 +11763,10 @@ function renderPlanDayTaskDetailRow(t, colspan, interactive, lockReason, flat) {
         if (originTask.workType === 'saw' && !prevShownToday) {
           inner += sawInspectButtonsHtml(originTask.id, rollIdx, pieceStatus, t.workerId || '', lockReason);
         }
+        // งานขัด Roll: ปุ่มตรวจลูกปืน เฉพาะ Roll FS / SS / OG / TH (ผู้ใช้ขอ 15 ธ.ค. 69)
+        if (originTask.workType === 'polish' && !prevShownToday && rollNeedsBearingCheck(p.roll)) {
+          inner += bearingInspectButtonHtml(originTask.id, rollIdx, t.workerId || '', lockReason);
+        }
         actionCell = `<td onclick="event.stopPropagation();">${inner}</td>`;
       } else if (interactive) {
         // แถวพัก (พักเที่ยง/พัก OT) ก็ต้องมีช่องปุ่มว่างไว้ ไม่งั้นทั้งแถวเลื่อนไปซ้ายหนึ่งคอลัมน์ ไม่ตรงหัวตาราง
@@ -17611,6 +17615,7 @@ let sqExtraSizes = [];
 let sawProblemLog = [];
 // ผลตรวจใบเลื่อย ก่อนลับ/หลังลับ — คีย์ = "รหัสงาน|ลำดับใบในทะเบียน" · ค่า = { before: {...}, after: {...} } ดู openSawInspect
 let sawInspections = {};
+let bearingInspections = {};   // ผลตรวจลูกปืน Roll (งานขัด) — คีย์ taskId|rollIdx (ผู้ใช้ขอ 15 ธ.ค. 69)
 function rollColorStatusFor(setName, colorKey) { return rollColorStatus[setName + '|' + colorKey] || 'ready'; }
 function getRollColorStatus(colorKey) { return rollColorStatusFor(selectedRollSet, colorKey); }
 function setRollColorStatus(colorKey, status) {
@@ -18013,7 +18018,7 @@ function requestReloadAllDevices() {
 
 function buildStateSnapshot() {
   return {
-    toolingData, extraRollSets, rollSetOrder, rollSetPalettes, rollColorSeq, rollSetMachines, rollSetStatus, rollColorStatus, rollSetNote, rollColorActiveMachine, rollInUsePickedAt, rollSetCategoryTemplates, rollLifeSpec, sqSetStatus, sqSetStatusAt, sqSetNote, userDevices, sqSetMachine, sqSizeMachines, sqExtraSizes, sawProblemLog, sawInspections,
+    toolingData, extraRollSets, rollSetOrder, rollSetPalettes, rollColorSeq, rollSetMachines, rollSetStatus, rollColorStatus, rollSetNote, rollColorActiveMachine, rollInUsePickedAt, rollSetCategoryTemplates, rollLifeSpec, sqSetStatus, sqSetStatusAt, sqSetNote, userDevices, sqSetMachine, sqSizeMachines, sqExtraSizes, sawProblemLog, sawInspections, bearingInspections,
     planTasks, planTaskSeq, companyHolidays, companyHolidaySeq, planDayEndTime, planDayWorker, teamMembers, teamSeq,
     dailyStatusByDate, dailyActualTimes, dailyChecklistTasks, dailyChecklistSeq, dailyAutoContinuedDates,
     dailyPieceStatus, rollSizeLog, rollSizeLogSeq, dailyPauseLog, dailyPauseLogSeq,
@@ -18478,6 +18483,7 @@ function applyState(saved) {
   if (Array.isArray(saved.sqExtraSizes)) sqExtraSizes = saved.sqExtraSizes;
   if (Array.isArray(saved.sawProblemLog)) sawProblemLog = saved.sawProblemLog;
   if (saved.sawInspections && typeof saved.sawInspections === 'object') sawInspections = saved.sawInspections;
+  if (saved.bearingInspections && typeof saved.bearingInspections === 'object') bearingInspections = saved.bearingInspections;
   if (saved.rollColorActiveMachine) rollColorActiveMachine = saved.rollColorActiveMachine;
   if (saved.rollInUsePickedAt && typeof saved.rollInUsePickedAt === 'object') rollInUsePickedAt = saved.rollInUsePickedAt;
   if (saved.rollSetCategoryTemplates) rollSetCategoryTemplates = saved.rollSetCategoryTemplates;
@@ -25477,6 +25483,125 @@ function applyMeasuredSizeToRegistry(roll, size, dateIso, bumpRegrind) {
 
 // fromTaskRow = กดจบจากแถวงานชิ้นเดียว (กดเริ่มที่แถวงาน) — เติมเวลาเริ่มของชิ้นจากเวลาเริ่มจริงของงาน
 // และบันทึกเวลาจบจริงระดับงานด้วย ให้แถวงานยังขึ้น "(จริง ...)" เหมือนเดิม
+// ─── ตรวจลูกปืน Roll (งานขัด Roll) — ผู้ใช้ขอ 15 ธ.ค. 69 ──────────────────────────────
+// ตรวจเฉพาะ Roll ที่มีลูกปืน: ชื่อขึ้นต้นด้วย FS / SS / OG / TH (เช่น FS1-R, SS4-L, TH1-T)
+// แต่ละข้อเลือก ผ่าน / ไม่ผ่าน ต้องเลือกครบทุกข้อ · หมายเหตุไม่บังคับ · ไม่บังคับก่อนเริ่ม/จบงาน แก้ซ้ำได้ (ทับค่าเดิม)
+const BEARING_CHECK_RE = /^\s*(FS|SS|OG|TH)/i;
+const BEARING_INSPECT_ITEMS = [
+  { k: 'noise', label: 'เสียงลูกปืน (ไม่มีเสียงดังผิดปกติ)' },
+  { k: 'spin', label: 'การหมุน (หมุนลื่น ไม่ฝืด/สะดุด)' },
+  { k: 'play', label: 'ระยะคลอน (ไม่หลวม/คลอน)' },
+];
+function rollNeedsBearingCheck(roll) { return !!roll && BEARING_CHECK_RE.test(String(roll.name || '')); }
+function bearingInspectionFor(taskId, rollIdx) {
+  return (bearingInspections || {})[String(taskId) + '|' + String(rollIdx)] || null;
+}
+function bearingInspectButtonHtml(taskId, rollIdx, workerId, lockReason) {
+  const rec = bearingInspectionFor(taskId, rollIdx);
+  const fails = rec ? BEARING_INSPECT_ITEMS.filter(it => (rec.items || {})[it.k] === 'ng') : [];
+  const look = !rec ? 'color:var(--text-2);border:1px dashed var(--border);background:transparent;'
+    : fails.length ? 'color:#fff;background:var(--red);border:1px solid var(--red);'
+    : 'color:#fff;background:var(--green);border:1px solid var(--green);';
+  const text = !rec ? '🔍 ตรวจลูกปืน' : fails.length ? '✗ ตรวจลูกปืน (' + fails.length + ')' : '✓ ตรวจลูกปืน';
+  const tip = !rec ? 'ยังไม่ได้ตรวจลูกปืน — กดเพื่อบันทึกผลตรวจ'
+    : 'ตรวจลูกปืน ' + (rec.date ? fmtDateThaiShort(parseISODate(rec.date)) + ' ' : '') + (rec.time || '') + (rec.by ? ' · ' + rec.by : '')
+      + '\n' + BEARING_INSPECT_ITEMS.map(it => it.label + ': ' + ((rec.items || {})[it.k] === 'ng' ? 'ไม่ผ่าน' : 'ผ่าน')).join('\n')
+      + (rec.note ? '\nหมายเหตุ: ' + rec.note : '') + '\nกดเพื่อดู/แก้ไข';
+  return `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;"><button type="button" class="btn btn-sm"
+    ${lockReason ? `disabled title="${escapeHtmlAttr(lockReason + ' — บันทึกผลตรวจไม่ได้')}"` : `title="${escapeHtmlAttr(tip)}"`}
+    style="font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:7px;white-space:nowrap;${look}"
+    onclick="${jsCallAttr('openBearingInspect', taskId, String(rollIdx), workerId)}">${escapeHtmlAttr(text)}</button></div>`;
+}
+let bearingInspectDraft = null;
+function openBearingInspect(taskId, rollIdx, workerId) {
+  if (!canActOnDailyItem(workerId)) return;
+  const task = planTasks.find(t => t.id === taskId);
+  if (!task) return;
+  const roll = getMatchingRollsForPlan(task.rollSet, task.rollColor)[Number(rollIdx)];
+  const prev = bearingInspectionFor(taskId, rollIdx);
+  bearingInspectDraft = { taskId, rollIdx: String(rollIdx), rollName: roll ? String(roll.name || '') : '',
+    rollId: roll ? String(roll.id || '') : '', rollSet: task.rollSet || '',
+    items: { ...((prev || {}).items || {}) }, note: (prev || {}).note || '' };
+  renderBearingInspectDialog();
+}
+function renderBearingInspectDialog() {
+  const d = bearingInspectDraft;
+  if (!d) return;
+  let box = document.getElementById('bearing-inspect-dialog');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'bearing-inspect-dialog';
+    box.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;';
+    box.addEventListener('click', e => { if (e.target === box) closeBearingInspect(); });
+    document.body.appendChild(box);
+  }
+  const choice = (k, v, label, color) => {
+    const on = d.items[k] === v;
+    return `<button type="button" onclick="${jsCallAttr('setBearingInspectItem', k, v)}"
+      style="flex:1;min-width:0;padding:9px 6px;border-radius:8px;font-size:14px;font-weight:800;cursor:pointer;
+        border:2px solid ${on ? color : 'var(--border)'};background:${on ? color : 'var(--bg-panel)'};color:${on ? '#fff' : 'var(--text-2)'};">${label}</button>`;
+  };
+  box.innerHTML = `<div style="width:min(460px,100%);max-height:calc(100vh - 32px);overflow-y:auto;background:var(--bg-panel);
+      border-radius:14px;box-shadow:0 18px 48px rgba(0,0,0,.3);padding:18px 18px 14px;">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+      <b style="font-size:17px;color:var(--text-1);flex:1;">🔍 ตรวจลูกปืน</b>
+      <button type="button" onclick="closeBearingInspect()" style="border:none;background:none;font-size:22px;line-height:1;color:var(--text-3);cursor:pointer;">×</button>
+    </div>
+    <div style="font-size:13px;color:var(--text-2);margin-bottom:12px;">Roll <b>${escapeHtmlAttr(d.rollName || '—')}</b> · ${escapeHtmlAttr(d.rollSet)}</div>
+    ${BEARING_INSPECT_ITEMS.map(it => `<div style="padding:10px 0;border-top:1px solid var(--border-light);">
+      <div style="font-size:14px;font-weight:800;color:var(--text-1);margin-bottom:7px;">${escapeHtmlAttr(it.label)}</div>
+      <div style="display:flex;gap:8px;">
+        ${choice(it.k, 'ok', '✓ ผ่าน', 'var(--green)')}
+        ${choice(it.k, 'ng', '✗ ไม่ผ่าน', 'var(--red)')}
+      </div>
+    </div>`).join('')}
+    <div style="padding-top:10px;border-top:1px solid var(--border-light);">
+      <div style="font-size:12px;color:var(--text-3);margin-bottom:5px;">หมายเหตุ (ไม่บังคับ)</div>
+      <textarea rows="2" oninput="bearingInspectDraft && (bearingInspectDraft.note = this.value)"
+        style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--border);border-radius:7px;font-size:14px;background:var(--bg-surface);color:var(--text-1);resize:vertical;">${escapeHtmlAttr(d.note)}</textarea>
+    </div>
+    <div id="bearing-inspect-warn" style="display:none;margin-top:8px;font-size:12.5px;font-weight:700;color:var(--red);"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button type="button" class="btn btn-ghost" onclick="closeBearingInspect()">ยกเลิก</button>
+      <button type="button" class="btn btn-primary" style="font-weight:800;" onclick="saveBearingInspect()">บันทึกผลตรวจ</button>
+    </div>
+  </div>`;
+}
+function setBearingInspectItem(k, v) {
+  if (!bearingInspectDraft) return;
+  bearingInspectDraft.items[k] = v;
+  renderBearingInspectDialog();
+}
+function closeBearingInspect() {
+  bearingInspectDraft = null;
+  const box = document.getElementById('bearing-inspect-dialog');
+  if (box) box.remove();
+}
+function saveBearingInspect() {
+  const d = bearingInspectDraft;
+  if (!d) return;
+  const missing = BEARING_INSPECT_ITEMS.filter(it => !d.items[it.k]);
+  if (missing.length) {
+    const w = document.getElementById('bearing-inspect-warn');
+    if (w) { w.style.display = ''; w.textContent = 'ยังไม่ได้เลือก: ' + missing.map(it => it.label).join(', '); }
+    return;
+  }
+  const now = new Date();
+  const rec = {
+    rollName: d.rollName, rollId: d.rollId, rollSet: d.rollSet,
+    items: Object.fromEntries(BEARING_INSPECT_ITEMS.map(it => [it.k, d.items[it.k]])),
+    note: String(d.note || '').trim(),
+    at: now.toISOString(), date: dailyTodayIso(now), time: nowHHMM(), by: sawProblemWho(),
+  };
+  const key = d.taskId + '|' + d.rollIdx;
+  closeBearingInspect();
+  withCloudRetry(() => {
+    bearingInspections[key] = rec;
+    persistState();
+    renderDailyTasks();
+  });
+}
+
 // ─── ตรวจใบเลื่อยก่อนลับ / หลังลับ ───────────────────────────────────────────
 // ก่อนลับ: รอยร้าว · ฟันหัก · เช็คศูนย์ — หลังลับ: ความสูงฟัน · รอยไหม้ · ความโต · ความหนา
 // ข้อแบบดูด้วยตา (รอยร้าว/ฟันหัก/รอยไหม้) เลือก ผ่าน / ไม่ผ่าน · ข้อที่วัดได้ (num) กรอกเป็นตัวเลข — ต้องกรอกครบทุกข้อ
@@ -26332,6 +26457,10 @@ const UI_MY_PHRASES = [
   ['กดเพื่อโหลดเวอร์ชันล่าสุดใหม่ (ข้ามแคชของเบราว์เซอร์)', 'နောက်ဆုံးဗားရှင်း ပြန်ဖွင့်ရန် နှိပ်ပါ'],
   ['ออกจากระบบ', 'ထွက်ရန်'], ['ช่างขัด Roll', 'Roll ပွတ်တိုက်သူ'],
   ['งานวันนี้ทำครบแล้ว — ดึงงานถัดไปมาเริ่มตอนนี้', 'ယနေ့အလုပ် ပြီးပါပြီ — နောက်အလုပ်ကို ယခု စတင်ရန် ရွှေ့ထားသည်'],
+  ['ตรวจลูกปืน', 'ဘယ်ရင် စစ်ဆေး'], ['เสียงลูกปืน (ไม่มีเสียงดังผิดปกติ)', 'ဘယ်ရင် အသံ (ပုံမှန်မဟုတ်သော အသံ မရှိ)'],
+  ['การหมุน (หมุนลื่น ไม่ฝืด/สะดุด)', 'လည်ပတ်မှု (ချောမွေ့စွာ လည်သည်၊ မတင်း/မထစ်)'], ['ระยะคลอน (ไม่หลวม/คลอน)', 'လှုပ်ယမ်းမှု (မချောင်/မလှုပ်)'],
+  ['บันทึกผลตรวจ', 'စစ်ဆေးမှုရလဒ် သိမ်းရန်'], ['หมายเหตุ (ไม่บังคับ)', 'မှတ်ချက် (မဖြစ်မနေ မဟုတ်)'], ['ยังไม่ได้เลือก', 'မရွေးရသေးပါ'],
+  ['✗ ไม่ผ่าน', '✗ မအောင်'], ['✓ ผ่าน', '✓ အောင်'], ['ยังไม่ได้ตรวจลูกปืน — กดเพื่อบันทึกผลตรวจ', 'ဘယ်ရင် မစစ်ရသေးပါ — ရလဒ်သိမ်းရန် နှိပ်ပါ'], ['กดเพื่อดู/แก้ไข', 'ကြည့်/ပြင်ရန် နှိပ်ပါ'],
   // วันที่
   ['ดูได้ 3 วันทำงาน: วันทำงานก่อน · วันนี้ · วันทำงานถัดไป (ใช้ปุ่มก่อนหน้า/ถัดไป)', 'အလုပ်ရက် 3 ရက် ကြည့်နိုင်သည်: ယခင်အလုပ်ရက် · ယနေ့ · နောက်အလုပ်ရက် (ယခင်/နောက် ခလုတ်ကို သုံးပါ)'],
   ['ดูได้ 3 วันทำงาน: วันทำงานก่อน · วันนี้ · วันทำงานถัดไป', 'အလုပ်ရက် 3 ရက် ကြည့်နိုင်သည်: ယခင်အလုပ်ရက် · ယနေ့ · နောက်အလုပ်ရက်'],
