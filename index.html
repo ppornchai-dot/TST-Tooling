@@ -1219,7 +1219,7 @@ canvas{display:block;}
         <div id="online-users-panel" style="display:none;position:fixed;z-index:3500;width:min(340px,calc(100vw - 24px));
           max-height:60vh;overflow-y:auto;background:var(--bg-panel);border:1px solid var(--border-light);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.18);padding:8px 0;"></div>
       </div>
-      <div id="admin-view-select-wrap" style="display:none;align-items:center;">
+      <div id="admin-view-select-wrap" data-no-tr style="display:none;align-items:center;">
         <select class="form-select" id="admin-view-select" onchange="onAdminViewChange()" style="padding:6px 10px;font-size:12px;" title="ดูหน้าจอในมุมมองของสมาชิกทีมคนอื่น">
         </select>
         <button type="button" class="btn btn-ghost btn-sm" id="admin-view-device-btn" style="display:none;margin-left:6px;font-size:12px;white-space:nowrap;"
@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-15.5';
+const APP_BUILD = '2026-12-15.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -24663,7 +24663,13 @@ const DAILY_ACTION_LABELS_TH = { start: 'เริ่มงาน', finish: 'จ
 const DAILY_ACTION_LABELS_EN = { start: 'Start',    finish: 'Finish', pause: 'Pause',  resume: 'Resume', paused: 'Paused' };
 const DAILY_ACTION_LABELS_MY = { start: 'စတင်', finish: 'ပြီးဆုံး', pause: 'ခဏရပ်', resume: 'ဆက်လုပ်', paused: 'ခဏရပ်ထား' };
 function DL() {
-  if (uiLang() === 'my') return DAILY_ACTION_LABELS_MY;
+  if (uiLang() === 'my') {
+    // Admin ดูเป็นช่างที่ใช้ภาษาพม่า — ป้ายปุ่มมีภาษาไทยกำกับด้วย
+    // (ห่อ data-no-tr ไว้ ไม่ให้ตัวแปลหน้าเว็บไปแปลคำไทยในวงเล็บซ้ำ — DL() ใช้ในโค้ด HTML ทุกที่)
+    if (uiBilingual()) return Object.fromEntries(Object.keys(DAILY_ACTION_LABELS_MY)
+      .map(k => [k, '<span data-no-tr>' + DAILY_ACTION_LABELS_MY[k] + ' (' + DAILY_ACTION_LABELS_TH[k] + ')</span>']));
+    return DAILY_ACTION_LABELS_MY;
+  }
   return effectiveRole() === 'polish' ? DAILY_ACTION_LABELS_EN : DAILY_ACTION_LABELS_TH;
 }
 
@@ -26585,13 +26591,28 @@ const UI_MY_ATTRS = ['title', 'placeholder'];
 function uiMySkip(el) {
   return !el || el.closest('script,style,textarea,[contenteditable="true"],[data-no-tr]');
 }
+// Admin กด "ดูเป็น: ซอ" → เห็นภาษาพม่าพร้อมภาษาไทยกำกับในวงเล็บ (ผู้ใช้ขอ 15 ธ.ค. 69) · ซอเปิดเองเห็นพม่าอย่างเดียวเหมือนเดิม
+function uiBilingual() {
+  try { return !!currentUser && currentUser.role === 'admin' && !!adminViewAsName && uiLang() === 'my'; } catch (e) { return false; }
+}
+function uiBiText(th, my) {
+  const lead = (my.match(/^\s*/) || [''])[0], tail = (my.match(/\s*$/) || [''])[0];
+  const myT = my.trim();
+  // ไอคอน/สัญลักษณ์นำหน้าที่ซ้ำกับฝั่งพม่า (🔍 ✓ ✗ ▶) ไม่ต้องใส่ซ้ำในวงเล็บ
+  const sym = (myT.match(/^[^\p{L}\p{N}]+/u) || [''])[0];
+  let thT = th.replace(/\s+/g, ' ').trim();
+  if (sym && thT.startsWith(sym)) thT = thT.slice(sym.length).trim();
+  if (!thT || thT === myT) return my;
+  return lead + myT + ' (' + thT + ')' + tail;
+}
 function uiMyTextNode(n) {
   const v = n.nodeValue;
   const rec = uiMyTextRec.get(n);
   if (rec && v === rec.my) return;
   if (!UI_THAI_CHAR_RE.test(v) || uiMySkip(n.parentElement)) return;
-  const my = uiMyTranslate(v);
-  if (my === v) return;
+  const my0 = uiMyTranslate(v);
+  if (my0 === v) return;
+  const my = uiBilingual() ? uiBiText(v, my0) : my0;
   uiMyTextRec.set(n, { th: v, my });
   uiMyTouched.add(n);
   n.nodeValue = my;
@@ -26603,8 +26624,9 @@ function uiMyAttrs(el) {
     const recs = uiMyAttrRec.get(el) || {};
     if (recs[a] && recs[a].my === v) continue;
     if (uiMySkip(el)) return;
-    const my = uiMyTranslate(v);
-    if (my === v) continue;
+    const my0 = uiMyTranslate(v);
+    if (my0 === v) continue;
+    const my = uiBilingual() ? my0 + '\n(' + v + ')' : my0;
     recs[a] = { th: v, my };
     uiMyAttrRec.set(el, recs);
     uiMyTouched.add(el);
@@ -26663,7 +26685,9 @@ function applyUiLang() {
     const orig = window[name];
     if (typeof orig !== 'function') return;
     window[name] = function (msg, ...rest) {
-      return orig.call(window, uiLang() === 'my' ? uiMyTranslate(String(msg == null ? '' : msg)) : msg, ...rest);
+      if (uiLang() !== 'my') return orig.call(window, msg, ...rest);
+      const th = String(msg == null ? '' : msg), my = uiMyTranslate(th);
+      return orig.call(window, uiBilingual() && my !== th ? my + '\n\n— ภาษาไทย —\n' + th : my, ...rest);
     };
   };
   ['alert', 'confirm', 'prompt'].forEach(wrap);
