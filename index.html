@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-15.1';
+const APP_BUILD = '2026-12-15.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -16718,7 +16718,9 @@ function planPullNowWorkInner(workType, now, beforeMutate) {
     const res = withPlanLane(lane, () => {
       const laneTasks = planTasks.filter(t => planQ(t, workType));
       const mine = laneTasks.filter(t => taskDisplayDate(t) === today);
-      if (!mine.length) return null;                                   // วันนี้ไม่มีงานของคิวนี้ — ไม่ใช่ "ทำครบแล้ว"
+      // กะดึกของงานขัดมีเฉพาะวันที่วางไว้เอง — วันนี้ไม่มีงานกะดึก = ไม่มีคนขัดกะดึก ไม่ดึงงานมาใส่
+      // กะเช้า: วันนี้ไม่มีงานเหลือเลยก็ดึงได้ (งานที่ทำจบล่วงหน้าถูกย้ายไปวันที่ทำจริงแล้ว — planEarlyDoneMoves)
+      if (!mine.length && sh === 'night') return null;
       if (!mine.every(t => planTaskProgressState(t) === 'done')) return null;
       if (laneTasks.some(t => planTaskProgressState(t) === 'late' || planTaskHasActivePiece(t))) return null;
       // งานวันข้างหน้าที่ช่างกดจบไปบางชิ้นแล้ว (กดจากหน้าวันถัดไป) — แยกชิ้นที่เหลือออกเป็นใบใหม่ก่อน
@@ -16767,12 +16769,53 @@ function planPullNowCloseUp(workType, today) {
   if (moved) { autoFixPlanSequencing(); mergeAdjacentPlanTasks(); }
   return moved;
 }
+// ─── งานที่ทำจบล่วงหน้า (ก่อนวันตามแผน) → ย้ายไปอยู่วันที่ทำจริง (ผู้ใช้ถาม 15 ธ.ค. 69) ──────────
+// ช่างเปิดหน้าวันทำงานถัดไปแล้วกดเริ่ม/จบไปก่อน งานยังค้างอยู่วันตามแผน หน้างานวันนั้นจึงขึ้นงานที่ "เสร็จแล้ว"
+// ทั้งที่ทำไปตั้งแต่วันก่อน (เคสจริง: ขัด GS 2"x1" TH / SQ / GI 4"x4" เสร็จ 14 ธ.ค. แต่ยังอยู่ในแผน 15 ธ.ค.)
+// ย้ายเฉพาะใบที่จบครบทุกชิ้นแล้ว ไปเริ่มตามเวลาที่กดเริ่มจริงชิ้นแรก แล้วย้ายบันทึกความคืบหน้าตามไปด้วย
+// เวลาแต่ละชิ้นที่เก็บไว้เป็น ชม.:นาที ซึ่งประกอบวันจากวันของใบ — ย้ายแล้ววันของเวลาจริงจึงถูกต้องขึ้นด้วย
+function planEarlyDoneMoves(workType) {
+  const today = dailyTodayIso();
+  const out = [];
+  planTasks.forEach(t => {
+    if (t.workType !== workType || !t.startTime || t.startTime === '—' || !t.totalTime) return;
+    const planDay = taskDisplayDate(t);
+    if (planDay < today || planTaskProgressState(t) !== 'done') return;
+    // ใช้เวลาที่กดจริง (startAtMs) — เวลา ชม.:นาที ที่เก็บไว้เดาวันจากวันของใบ ซึ่งคือวันตามแผนที่ผิดอยู่
+    const ms = (t.rollIds || []).map(i => (pieceEntryFor(planDay, t.id, i) || {}).startAtMs).filter(v => v > 0);
+    if (!ms.length) return;
+    const s = new Date(Math.min(...ms));
+    const a = { date: toISODate(s), time: String(s.getHours()).padStart(2, '0') + ':' + String(s.getMinutes()).padStart(2, '0') };
+    const probe = { ...t, date: a.date, startTime: a.time };
+    const adv = advanceToShiftWindow(planTaskSchedShift(probe), a.date, a.time, t.otCapMinutesByShift || {}, t.workType);
+    probe.date = adv.date; probe.startTime = adv.time;
+    if (taskDisplayDate(probe) >= planDay) return;
+    out.push({ id: t.id, date: adv.date, time: adv.time, from: planDay, to: taskDisplayDate(probe) });
+  });
+  return out;
+}
+function planApplyEarlyDone(moves) {
+  if (!moves.length) return 0;
+  const beforeDays = new Map(planTasks.map(t => [t.id, taskDisplayDate(t)]));
+  moves.forEach(mv => {
+    const t = planTasks.find(x => x.id === mv.id);
+    if (!t) return;
+    t.date = mv.date; t.startTime = mv.time;
+    const c = computePlanEnd(t.date, t.startTime, t.totalTime, planTaskSchedShift(t), t.otCapMinutesByShift || {});
+    t.endTime = c.time || '—';
+    t.endDate = c.date || t.date;
+    t.otMinutes = c.otMinutes || 0;
+    t.otMinutesByShift = c.otMinutesByShift || {};
+  });
+  syncPlanProgressAfterMove(beforeDays);
+  return moves.length;
+}
 let planPullNowTimer = null;
 function planPullNowKick(delayMs) {
   if (typeof cloudSyncReady === 'undefined' || !cloudSyncReady || EMBED_VIEW || !currentUser) return;
   if (planPullNowTimer) return;
   let has = false;
-  try { has = PLAN_PULL_NOW_TYPES.some(wt => !!planPullNowWork(wt)); } catch (e) { has = false; }
+  try { has = PLAN_PULL_NOW_TYPES.some(wt => planEarlyDoneMoves(wt).length > 0 || !!planPullNowWork(wt)); } catch (e) { has = false; }
   if (!has) return;
   const wait = delayMs != null ? delayMs : 1500 + Math.floor(Math.random() * 4000);
   planPullNowTimer = setTimeout(() => { planPullNowTimer = null; planPullNowNow(); }, wait);
@@ -16783,18 +16826,20 @@ function planPullNowNow() {
   withCloudRetry(() => {
     // คิดใหม่บนข้อมูลล่าสุดทุกครั้ง — เครื่องอื่นอาจดึงไปแล้ว (รอบทำซ้ำหลังเขียนชน)
     const done = [];
+    let early = 0;
     PLAN_PULL_NOW_TYPES.forEach(wt => {
+      early += planApplyEarlyDone(planEarlyDoneMoves(wt));   // งานที่ทำจบล่วงหน้า ไปอยู่วันที่ทำจริงก่อน
       const w = planPullNowWork(wt, null, true);
       if (!w) return;
       withPlanLane(w.lane, () => { applyPlanPullForward(wt, w.shift, w.moves); planPullNowCloseUp(wt, w.today); });
       done.push(w);
     });
-    if (!done.length) return 'noop';
+    if (!done.length && !early) return 'noop';
     persistState();
     if (currentPage === 'plan') renderCurrentPlanView();
     if (currentPage === 'daily') renderDailyTasks();
     try { renderDashboardWorkingRoll(); } catch (e) { /* การ์ดยังไม่ถูกสร้าง */ }
-    showPlanPullNowNotice(done);
+    if (done.length) showPlanPullNowNotice(done);
   });
 }
 function showPlanPullNowNotice(done) {
