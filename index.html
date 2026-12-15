@@ -2611,7 +2611,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-15.8';
+const APP_BUILD = '2026-12-15.9';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7909,6 +7909,19 @@ function dashSawInspectHtml(taskId, idx) {
     onclick="event.stopPropagation();${jsCallAttr('openSawInspectView', k.before || '', k.after || '', 'before')}"
     style="flex-shrink:0;font-size:11px;font-weight:800;padding:2px 9px;border-radius:6px;cursor:pointer;white-space:nowrap;${look}">${escapeHtmlAttr(text)}</button>`;
 }
+// เวลาถอดใบเลื่อยจากเครื่องผลิต (ผู้ใช้ขอ 15 ธ.ค. 69) — รอบที่ปิดล่าสุดก่อน limitMs (ใบที่ลับเสร็จ = ก่อนเวลากดจบ
+//   จะได้ไม่ไปเอารอบใหม่ที่ใส่กลับหลังลับ) · ไม่มีข้อมูลจากระบบผลิต = ว่าง
+function sawRemovedAtText(r, limitMs) {
+  const p = prodSawFor(r);
+  if (!p || !p.rounds) return '';
+  const lim = limitMs != null && isFinite(limitMs) ? limitMs : Date.now();
+  const rd = p.rounds.find(x => !x.isOpen && x.endedAt && Date.parse(x.endedAt) <= lim);
+  return rd ? 'ถอด ' + prodSqFmtTime(rd.endedAt) : '';
+}
+function sawSetLabel(r, limitMs) {
+  const rm = sawRemovedAtText(r, limitMs);
+  return 'ใบเลื่อย รหัส ' + (r.id || '—') + (sawMachineOf(r) ? ' · เครื่อง ' + sawMachineOf(r) : '') + (rm ? ' · ' + rm : '');
+}
 // ใบเลื่อยกำลังลับคม — รูปแบบเดียวกับการ์ด "ชุด Roll กำลังแต่ง" (หัวข้อ งานค้าง/กำลังทำ/รอทำ + ชิปเดียวกัน)
 // แถวละใบ (ช่างเรียกใบเลื่อยด้วยรหัส) · งานแทรกของงานลับคมใบเลื่อยขึ้นด้วยเหมือนการ์ด Roll
 function sawWorkingCardHtml() {
@@ -7918,7 +7931,7 @@ function sawWorkingCardHtml() {
     return {
       grinder: sawGrinderNo(e.r.machine) || 1,
       // ระบุเครื่องผลิตของใบ (ผู้ใช้ขอ 4 ธ.ค. 69) — เครื่องในทะเบียน ตัวเดียวกับที่ใช้แบ่งเครื่องลับ
-      set: 'ใบเลื่อย รหัส ' + (e.r.id || '—') + (sawMachineOf(e.r) ? ' · เครื่อง ' + sawMachineOf(e.r) : ''),
+      set: sawSetLabel(e.r),
       colorLabel: [sawThickLabel(e.r), sawOdLabel(e.r)].filter(x => x && x !== '—').join(' · '),
       dot: null, cat: e.cat, unit: 'ใบ', // ไม่ใส่จุดสี — สีสุ่มจากรหัสไม่มีความหมาย
       done: 0, total: 1, remainAmt: 1, doing: e.cat === 'doing' ? 1 : 0,
@@ -7952,7 +7965,8 @@ function sawWorkingCardHtml() {
   const sawReg = (toolingData || {}).saw || [];
   const doneEntries = dashDonePiecesToday('saw').map(({ t, d, idx, entry }) => {
     const r = sawReg[idx] || { id: String(idx) };
-    return { grinder: sawGrinderNo(r.machine) || 1, set: 'ใบเลื่อย รหัส ' + (r.id || '—') + (sawMachineOf(r) ? ' · เครื่อง ' + sawMachineOf(r) : ''),
+    const doneMs = /^\d{1,2}:\d{2}/.test(String(entry.endTime || '')) ? Date.parse(d + 'T' + String(entry.endTime).slice(0, 5).padStart(5, '0') + ':59') : NaN;
+    return { grinder: sawGrinderNo(r.machine) || 1, set: sawSetLabel(r, isFinite(doneMs) ? doneMs : null),
       colorLabel: [sawThickLabel(r), sawOdLabel(r)].filter(x => x && x !== '—').join(' · '),
       dot: null, cat: 'done', unit: 'ใบ', done: 1, total: 1, doing: 0, remainAmt: 0, lastEnd: String(entry.endTime || ''),
       firstDate: d, dayCount: 1, taskId: t.id, taskDate: d, workType: 'saw', badge: '✓ เสร็จ',
