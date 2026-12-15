@@ -38,7 +38,8 @@ export default async function handler(req, res) {
   if (!key) return res.status(500).json({ error: 'missing_server_key' });
 
   const { kind, from, to, machine_id: machineId } = req.query || {};
-  if (kind !== 'sq' && kind !== 'saw') return res.status(400).json({ error: 'bad_kind' });
+  // shift = เวลาเลิกงานของเครื่องผลิตแต่ละวัน (หน้าแผนผลิต → Block) ใช้ตั้ง OT ลับคมใบเลื่อยอัตโนมัติ — ฝ่ายผลิตต้องเปิดก่อน
+  if (kind !== 'sq' && kind !== 'saw' && kind !== 'shift') return res.status(400).json({ error: 'bad_kind' });
   if (!isDate(from) || !isDate(to)) return res.status(400).json({ error: 'bad_date' });
   if (String(from) > String(to)) return res.status(400).json({ error: 'bad_range' });
 

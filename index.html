@@ -2610,7 +2610,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-15.6';
+const APP_BUILD = '2026-12-15.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11013,6 +11013,8 @@ let planViewDate = parseISODate(toISODate(new Date()));
 function renderCurrentPlanView() {
   // แผนอาจเพิ่งถูกแก้ — ล้างแคชนาทีต่อชิ้นก่อนวาด ไม่งั้นสัดส่วนบนชิปค้างของเก่า
   if (typeof clearPlanGroupPieceMinutesCache === 'function') clearPlanGroupPieceMinutesCache();
+  // แท็บลับคมใบเลื่อย: ดึงเวลาเลิกงานของเครื่องผลิตมาตั้ง OT ให้เอง (ดึงเฉพาะตอนเปิดดู ใช้ผลเดิม 5 นาที)
+  if (currentPlanWorkType === 'saw' && canEditPlan()) { try { loadProdShiftPlan(); } catch (e) { console.error('loadProdShiftPlan', e); } }
   renderWorkTypeTabs();
   if (currentPlanView === 'day') renderPlanDay();
   else if (currentPlanView === 'week') renderPlanWeek();
@@ -12214,6 +12216,11 @@ function planDayCellSettingsHtml(iso, workType, color, bg, inline) {
     return SHIFTS[x.k].label + ' เลิก ' + x.v + (ot ? ' (OT ' + formatMinutesAsHm(ot).replace('≈ ', '') + ')' : ' (ไม่มี OT)');
   }).join(' · ');
   const nameTip = names.map(x => SHIFTS[x.k].label + ' ' + x.v).join(' · ');
+  // OT ที่ระบบตั้งให้เอง (ลับคมใบเลื่อย ตามเวลาเลิกงานของเครื่องผลิต) — บอกที่มาในป้าย
+  const autoOt = (planDayEndAuto[iso] || {})[workType];
+  const autoOtOn = !!autoOt && ends.some(x => x.k === 'morning' && x.v === autoOt.end);
+  const autoOtTip = autoOtOn ? '\nระบบตั้งให้อัตโนมัติ — เครื่องผลิตเลิกหลัง ' + SAW_AUTO_OT_END + ' ' + autoOt.machines.length + ' เครื่อง: '
+    + autoOt.machines.map(x => x.m + ' ' + x.end).join(', ') + '\nกดเพื่อแก้เอง (แก้แล้วระบบจะไม่เปลี่ยนให้อีก)' : '';
   const chip = (icon, text, tip, set, onclick) => {
     const inner = icon + (text && !inline ? ' ' + escapeHtmlAttr(text) : '');
     const style = 'font-size:11px;font-weight:700;padding:2px 6px;border-radius:6px;line-height:1.35;max-width:100%;' +
@@ -12238,8 +12245,8 @@ function planDayCellSettingsHtml(iso, workType, color, bg, inline) {
         true, jsCallAttr('planFillDayNow', iso, workType))
     : '';
   // ใช้ตัวอักษร "OT" ตรงๆ แทนไอคอนนาฬิกา — ไอคอนเล็กมากและดูไม่ออกว่าเป็นปุ่มเรื่อง OT
-  const otBtn = chip('OT', ends.map(x => x.v).join('/'),
-    otTip || 'เลือกว่าวันนี้เลิกงานกี่โมง แล้วระบบคิดเวลา OT ให้ทุกงานของวันนี้เอง',
+  const otBtn = chip(autoOtOn ? 'OT⚙' : 'OT', ends.map(x => x.v).join('/'),
+    (otTip || 'เลือกว่าวันนี้เลิกงานกี่โมง แล้วระบบคิดเวลา OT ให้ทุกงานของวันนี้เอง') + autoOtTip,
     ends.length, jsCallAttr('openPlanDayEndModal', iso, workType, ''));
   const whoBtn = chip('👤', names.map(x => x.v).join('/'),
     nameTip || 'ใส่ชื่อคนที่ทำงานของวันนี้', names.length,
@@ -16242,7 +16249,35 @@ function savePlanDayEnd() {
     caps[k] = ot;
   });
   if (bad) { alert('เวลาเลิกงานของ' + SHIFTS[bad].label + 'ไม่ถูกต้อง — กรอกเป็น HH:MM'); return; }
+  // ตั้งเองทับค่าที่ระบบตั้งให้อัตโนมัติ → ถือเป็นค่าของคน ระบบจะไม่ไปแก้/ลบให้อีก
+  if (planDayEndAuto[dateIso] && planDayEndAuto[dateIso][workType]) {
+    delete planDayEndAuto[dateIso][workType];
+    if (!Object.keys(planDayEndAuto[dateIso]).length) delete planDayEndAuto[dateIso];
+  }
+  const { pulled, retimed, skipped, applied } = planDayEndApply(dateIso, workType, shifts, ends, caps, dayEndTarget.onlyShift, prevCaps);
+  persistState();
+  renderCurrentPlanView();
+  closeModal();
+  // รายงานผลให้เห็นทุกครั้งที่มีการดึงงานมาเติม (ห้ามย้ายงานแบบเงียบ ๆ)
+  const lines = [];
+  if (pulled.length) {
+    lines.push('ดึงงานวันถัดไปมาเติมเวลาที่เพิ่มขึ้น ' + pulled.length + ' งาน:');
+    pulled.slice(0, 6).forEach(mv => lines.push('• ' + mv.label
+      + (mv.whole === false ? ' — ดึงมา ' + mv.pieceCount + '/' + mv.ofPieces + ' ชิ้น' : ' — ทั้งงาน')
+      + ' จาก ' + fmtDateThai(parseISODate(mv.fromDate))
+      + ' → ' + mv.startTime + '–' + mv.endTime));
+    if (pulled.length > 6) lines.push('• และอีก ' + (pulled.length - 6) + ' งาน');
+  }
+  if (retimed) lines.push((lines.length ? '\n' : '') + 'คิดเวลาจบใหม่ให้งานที่กำลังทำ ' + retimed
+    + ' งาน ตามเวลา OT ใหม่ (เวลาเริ่มไม่ขยับ เพราะเริ่มทำไปแล้ว)');
+  if (skipped) lines.push((lines.length ? '\n' : '') + 'ตั้งเวลาเลิกงานให้ ' + applied + ' งานแล้ว\nข้าม ' + skipped
+    + ' งานที่ทำจบแล้ว/ของวันที่ผ่านไปแล้ว (เวลาที่ทำจริงผูกกับวันนั้นแล้ว จึงไม่คิดเวลาใหม่ให้)');
+  if (lines.length) alert(lines.join('\n'));
+}
 
+// ตั้งเวลาเลิกงานของวัน + คิด OT ให้ทุกงานของวันนั้น + จัดคิวใหม่ + ดึงงานมาเติม — ใช้ทั้งฟอร์มและ OT อัตโนมัติ
+// ends = { morning: 'HH:MM', ... } ของกะใน shifts (ไม่ใส่ = ล้างค่าของกะนั้น) · caps = โควตา OT (นาที) ของกะเดียวกัน
+function planDayEndApply(dateIso, workType, shifts, ends, caps, onlyShift, prevCaps) {
   // แก้เฉพาะกะที่ฟอร์มนี้ดูแล ค่าของกะอื่นในวันเดียวกันคงไว้ (ตอนแยกหมวดเป็นกะเช้า/กะดึก)
   const keep = {};
   Object.entries(((planDayEndTime[dateIso] || {})[workType]) || {})
@@ -16261,7 +16296,7 @@ function savePlanDayEnd() {
   planTasks.forEach(t => {
     if (t.workType !== workType || taskDisplayDate(t) !== dateIso) return;
     // แยกหมวดตามกะแล้ว ให้แตะเฉพาะงานที่เริ่มในกะนั้น
-    if (dayEndTarget.onlyShift && taskSessionShiftKey(t) !== dayEndTarget.onlyShift) return;
+    if (onlyShift && taskSessionShiftKey(t) !== onlyShift) return;
     // งานที่ "กำลังทำอยู่" ของวันนี้ ต้องคิดเวลาจบใหม่ตามเวลา OT ที่เพิ่ง
     // แก้ด้วย — ไม่งั้นตัด OT ทิ้งแล้วงานยังโชว์ว่าจบ 20:00 เหมือนเดิม
     // เหมือนแก้ OT แล้วแผนไม่ขยับ (เวลาเริ่มไม่ขยับ เพราะเริ่มทำไปแล้วจริง
@@ -16305,28 +16340,121 @@ function savePlanDayEnd() {
   // กดบันทึกเวลาเลิกงานของวัน = สั่งว่า "วันนี้ทำงานถึงเวลานี้" ระบบเติมงานให้เต็มเวลานั้นเลย
   // ไม่ต้องถามอีก (เดิมถามด้วย confirm ถ้าไม่กดตกลงก็ไม่เกิดอะไร แล้วเข้าใจว่าระบบไม่ทำงาน)
   // prevCaps ไว้บอกในรายงานว่าเป็นการเพิ่มเวลาหรือไม่
-  const increased = shifts.some(k => (caps[k] != null ? caps[k] : 0) > (prevCaps[k] || 0));
   // ผู้ใช้กดบันทึกเวลาเลิกงานเอง = สั่งมาแล้วว่าจะทำถึงเวลานี้ จึงเติมให้แม้ช่องว่างจะไม่ถึง 1 ชม.
   // (เพิ่ม OT ไป 40 นาทีแล้วไม่มีอะไรเกิดขึ้นเลย จะดูเหมือนปุ่มเสีย)
   const pulled = pullWorkIntoFreeTail(workType, dateIso, mainShiftKey, caps, true, PLAN_FILL_MIN_FREE);
-  persistState();
-  renderCurrentPlanView();
-  closeModal();
-  // รายงานผลให้เห็นทุกครั้งที่มีการดึงงานมาเติม (ห้ามย้ายงานแบบเงียบ ๆ)
-  const lines = [];
-  if (pulled.length) {
-    lines.push('ดึงงานวันถัดไปมาเติมเวลาที่เพิ่มขึ้น ' + pulled.length + ' งาน:');
-    pulled.slice(0, 6).forEach(mv => lines.push('• ' + mv.label
-      + (mv.whole === false ? ' — ดึงมา ' + mv.pieceCount + '/' + mv.ofPieces + ' ชิ้น' : ' — ทั้งงาน')
-      + ' จาก ' + fmtDateThai(parseISODate(mv.fromDate))
-      + ' → ' + mv.startTime + '–' + mv.endTime));
-    if (pulled.length > 6) lines.push('• และอีก ' + (pulled.length - 6) + ' งาน');
-  }
-  if (retimed) lines.push((lines.length ? '\n' : '') + 'คิดเวลาจบใหม่ให้งานที่กำลังทำ ' + retimed
-    + ' งาน ตามเวลา OT ใหม่ (เวลาเริ่มไม่ขยับ เพราะเริ่มทำไปแล้ว)');
-  if (skipped) lines.push((lines.length ? '\n' : '') + 'ตั้งเวลาเลิกงานให้ ' + applied + ' งานแล้ว\nข้าม ' + skipped
-    + ' งานที่ทำจบแล้ว/ของวันที่ผ่านไปแล้ว (เวลาที่ทำจริงผูกกับวันนั้นแล้ว จึงไม่คิดเวลาใหม่ให้)');
-  if (lines.length) alert(lines.join('\n'));
+  return { pulled, retimed, skipped, applied };
+}
+
+// ─── OT ลับคมใบเลื่อยอัตโนมัติ จากเวลาเลิกงานของเครื่องผลิต (ผู้ใช้ขอ 15 ธ.ค. 69) ──────────────────
+// วันไหนมีเครื่องผลิตที่กะเช้าเลิกหลัง 20:00 ตั้งแต่ 2 เครื่องขึ้นไป → ตั้งเวลาเลิกงานลับคมใบเลื่อยเป็น 20:00 ให้วันนั้น
+// เวลาเลิกงานของเครื่องผลิตมาจากหน้า "แผนผลิต → Block" ของระบบผลิต (แถว เช้า/ดึก แยกตามเครื่อง)
+// ผ่านตัวกลาง api/sq-usage?kind=shift — ฝ่ายผลิตต้องเปิดข้อมูลชุดนี้ก่อน (ยังไม่เปิด = ตัวกลางตอบ error ระบบไม่ทำอะไร)
+// ดึงเฉพาะตอนเปิดหน้าวางแผนแท็บลับคมใบเลื่อย ใช้ผลเดิม 5 นาที (ฝ่ายผลิตขอว่าอย่าดึงถี่)
+// วันที่คนตั้งเวลาเลิกงานลับคมเองไว้ ระบบไม่ไปทับ · ค่าที่ระบบตั้งเอง ถ้าภายหลังเครื่องเลิกเร็วลงจนไม่ถึง 2 เครื่อง ระบบถอดคืนให้
+const SAW_AUTO_OT_END = '20:00';
+const SAW_AUTO_OT_MIN_MACHINES = 2;
+const SAW_AUTO_OT_DAYS_AHEAD = 21;
+let planDayEndAuto = {};   // { 'YYYY-MM-DD': { saw: { end: '20:00', machines: [{ m, end }] } } } — บันทึกว่า OT วันไหนระบบตั้งให้
+let prodShiftLive = { status: '', at: 0, byDate: null, error: null };
+let prodShiftLoading = false;
+// แปลงแถวจากระบบผลิตเป็น { date: [{ m, endMin, end }] } ของกะเช้า — รับได้ทั้ง end_time 'HH:MM' และ end_at (ISO)
+// endMin นับจาก 00:00 ของวันนั้น (เลิกหลังเที่ยงคืน เช่น 01:00 = 1500)
+function prodShiftParse(json) {
+  const rows = Array.isArray(json) ? json : (json && (json.rows || json.data)) || [];
+  const byDate = {};
+  rows.forEach(r => {
+    if (!r) return;
+    const shift = String(r.shift || r.shift_key || 'day').trim().toLowerCase();
+    if (!['day', 'morning', 'เช้า', 'd'].includes(shift)) return;
+    const m = String(r.machine_id || r.machine || '').trim();
+    const date = String(r.date || '').slice(0, 10);
+    if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    let endMin = null;
+    if (r.end_at) {
+      const t = Date.parse(r.end_at);
+      if (isFinite(t)) endMin = Math.round((t - new Date(date + 'T00:00:00+07:00').getTime()) / 60000);
+    } else if (r.end_time || r.end) {
+      const mm = hhmmToMinOfDay(String(r.end_time || r.end).trim());
+      // เลิกก่อน 08:00 = ข้ามเที่ยงคืนไปวันถัดไป
+      if (mm != null) endMin = mm < 8 * 60 ? mm + 1440 : mm;
+    }
+    if (endMin == null || endMin <= 0) return;
+    (byDate[date] = byDate[date] || []).push({ m, endMin, end: planMinToHHMM(endMin % 1440) });
+  });
+  return byDate;
+}
+function loadProdShiftPlan(force) {
+  if (!PROD_SQ_PROXY_URL || prodShiftLoading) return;
+  if (!force && prodShiftLive.at && Date.now() - prodShiftLive.at < PROD_SQ_MIN_AGE_MS) return;
+  prodShiftLoading = true;
+  (async () => {
+    try {
+      const from = dailyTodayIso();
+      const to = addDaysIso(from, SAW_AUTO_OT_DAYS_AHEAD);
+      const res = await fetch(PROD_SQ_PROXY_URL + '?kind=shift&from=' + from + '&to=' + to);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      prodShiftLive = { status: 'ok', at: Date.now(), byDate: prodShiftParse(await res.json()), error: null };
+      sawAutoOtApply();
+    } catch (e) {
+      prodShiftLive = { ...prodShiftLive, status: 'error', at: Date.now(), error: String((e && e.message) || e) };
+    } finally {
+      prodShiftLoading = false;
+    }
+  })();
+}
+// วันที่ควรเปิด OT ลับคม — คืน { date: [เครื่องที่เลิกหลัง 20:00] } เฉพาะวันที่ถึงเกณฑ์
+function sawAutoOtWanted(byDate) {
+  const limit = hhmmToMinOfDay(SAW_AUTO_OT_END);
+  const out = {};
+  Object.entries(byDate || {}).forEach(([date, list]) => {
+    const late = new Map();
+    list.forEach(x => { if (x.endMin > limit && (!late.has(x.m) || late.get(x.m).endMin < x.endMin)) late.set(x.m, x); });
+    if (late.size >= SAW_AUTO_OT_MIN_MACHINES) out[date] = [...late.values()]
+      .sort((a, b) => a.m.localeCompare(b.m, undefined, { numeric: true })).map(x => ({ m: x.m, end: x.end }));
+  });
+  return out;
+}
+function sawAutoOtApply() {
+  if (!prodShiftLive.byDate || !canEditPlan()) return [];
+  const today = dailyTodayIso();
+  const wanted = sawAutoOtWanted(prodShiftLive.byDate);
+  const known = new Set(Object.keys(prodShiftLive.byDate));
+  const changes = [];
+  const dates = new Set([...Object.keys(wanted), ...Object.keys(planDayEndAuto).filter(d => (planDayEndAuto[d] || {}).saw)]);
+  dates.forEach(date => {
+    if (date < today || isPlanDayOff(date)) return;
+    const cur = planDayEndFor(date, 'saw', 'morning');
+    const auto = (planDayEndAuto[date] || {}).saw;
+    const want = wanted[date];
+    if (auto && cur !== auto.end) { changes.push({ date, op: 'forget' }); return; }   // คนแก้เองไปแล้ว — ปล่อยตามคน
+    if (want && !cur) changes.push({ date, op: 'set', machines: want });
+    else if (want && auto) { if (JSON.stringify(auto.machines) !== JSON.stringify(want)) changes.push({ date, op: 'note', machines: want }); }
+    else if (!want && auto && known.has(date)) changes.push({ date, op: 'clear' });     // ข้อมูลวันนั้นมาแล้ว แต่ไม่ถึงเกณฑ์อีกต่อไป
+  });
+  if (!changes.length) return [];
+  withCloudRetry(() => {
+    changes.forEach(c => {
+      const autoDay = planDayEndAuto[c.date] || (planDayEndAuto[c.date] = {});
+      if (c.op === 'forget') delete autoDay.saw;
+      else if (c.op === 'note') autoDay.saw = { end: SAW_AUTO_OT_END, machines: c.machines };
+      else if (c.op === 'set') {
+        if (planDayEndFor(c.date, 'saw', 'morning')) return;   // ระหว่างนั้นมีคนตั้งเองแล้ว
+        autoDay.saw = { end: SAW_AUTO_OT_END, machines: c.machines };
+        planDayEndApply(c.date, 'saw', ['morning'], { morning: SAW_AUTO_OT_END },
+          { morning: otMinutesFromDayEnd(SAW_AUTO_OT_END, 'saw', 'morning') }, null, { morning: 0 });
+      } else if (c.op === 'clear') {
+        if (planDayEndFor(c.date, 'saw', 'morning') !== SAW_AUTO_OT_END) { delete autoDay.saw; return; }
+        delete autoDay.saw;
+        planDayEndApply(c.date, 'saw', ['morning'], {}, {}, null, { morning: 0 });
+      }
+      if (!Object.keys(autoDay).length) delete planDayEndAuto[c.date];
+    });
+    persistState();
+    if (typeof renderCurrentPlanView === 'function' && document.getElementById('page-plan')
+      && document.getElementById('page-plan').classList.contains('active')) renderCurrentPlanView();
+  });
+  return changes;
 }
 
 // ─── ใส่เวลา OT เพิ่ม → ดึงงานวันถัดไปมาเติมให้เต็มเวลา ─────────────────────
@@ -18019,7 +18147,7 @@ function requestReloadAllDevices() {
 function buildStateSnapshot() {
   return {
     toolingData, extraRollSets, rollSetOrder, rollSetPalettes, rollColorSeq, rollSetMachines, rollSetStatus, rollColorStatus, rollSetNote, rollColorActiveMachine, rollInUsePickedAt, rollSetCategoryTemplates, rollLifeSpec, sqSetStatus, sqSetStatusAt, sqSetNote, userDevices, sqSetMachine, sqSizeMachines, sqExtraSizes, sawProblemLog, sawInspections, bearingInspections,
-    planTasks, planTaskSeq, companyHolidays, companyHolidaySeq, planDayEndTime, planDayWorker, teamMembers, teamSeq,
+    planTasks, planTaskSeq, companyHolidays, companyHolidaySeq, planDayEndTime, planDayEndAuto, planDayWorker, teamMembers, teamSeq,
     dailyStatusByDate, dailyActualTimes, dailyChecklistTasks, dailyChecklistSeq, dailyAutoContinuedDates,
     dailyPieceStatus, rollSizeLog, rollSizeLogSeq, dailyPauseLog, dailyPauseLogSeq,
     prodBlockProducts, prodBlockSeq, prodBlockCells, prodBlockPM, prodBlockSummary,
@@ -18500,6 +18628,7 @@ function applyState(saved) {
   if (typeof saved.planTaskSeq === 'number') planTaskSeq = saved.planTaskSeq;
   if (Array.isArray(saved.companyHolidays)) companyHolidays = saved.companyHolidays;
   if (saved.planDayEndTime && typeof saved.planDayEndTime === 'object') planDayEndTime = saved.planDayEndTime;
+  if (saved.planDayEndAuto && typeof saved.planDayEndAuto === 'object') planDayEndAuto = saved.planDayEndAuto;
   if (saved.planDayWorker && typeof saved.planDayWorker === 'object') planDayWorker = saved.planDayWorker;
   if (typeof saved.companyHolidaySeq === 'number') companyHolidaySeq = saved.companyHolidaySeq;
   if (saved.dailyStatusByDate) dailyStatusByDate = saved.dailyStatusByDate;
