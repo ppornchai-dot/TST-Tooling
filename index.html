@@ -2611,7 +2611,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.1';
+const APP_BUILD = '2026-12-16.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -3716,9 +3716,21 @@ function inUseCalRangeData(dayList) {
         const pinned = mcList.length === 1 ? explicitRunColorOnMachine(iso, x.set, mcList[0]) : null;
         if (!cells[mc]) cells[mc] = {};
         if (!cells[mc][cat]) cells[mc][cat] = {};
-        cells[mc][cat][iso] = { set: x.set, colorKey: pinned || x.colorKey, sizeLabel,
+        const entry = { set: x.set, colorKey: pinned || x.colorKey, sizeLabel,
           inferred: pinned ? false : !!x.inferred, sure: !!info.sure, note: info.note || '',
           kg: ((running.get(x.set) || {}).kg) || 0, col: idx + 1 };
+        // วันเดียวกัน เครื่องเดียวกัน หมวดเดียวกัน เดินสองขนาด (เปลี่ยนขนาดกลางวัน) — ช่องมีที่เดียว
+        // เดิมตัวที่วนถึงทีหลังทับไปเลย ปฏิทินจึงขึ้น GS 2"x1" ทั้งที่ P2 เดิน GS 1-1/2" เป็นหลัก (เจอ 16 ธ.ค. 69)
+        // เลือกขนาดที่ผลิตได้มากกว่าของวันนั้น · เท่ากันใช้ชุดที่ทะเบียนบอกว่าใส่อยู่ที่เครื่องนี้ · อีกขนาดบอกไว้ในทูลทิป
+        const prev = cells[mc][cat][iso];
+        if (prev && prev.set !== entry.set) {
+          const regSet = mc.includes('/') ? null : inUseSetOnMachineForCategory(mc, cat);
+          const keepPrev = prev.kg > entry.kg || (prev.kg === entry.kg && prev.set === regSet);
+          const win = keepPrev ? prev : entry, lose = keepPrev ? entry : prev;
+          const loseTon = lose.kg > 0 ? ' ' + (Math.round(lose.kg / 10) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' ต.' : '';
+          win.also = [win.also, fmtDateThaiShort(parseISODate(iso)) + ' เดิน ' + inUseCalSizeShort(lose.sizeLabel) + loseTon + ' ด้วย'].filter(Boolean).join(' · ');
+          cells[mc][cat][iso] = win;
+        } else cells[mc][cat][iso] = entry;
       });
     });
   });
@@ -3796,13 +3808,14 @@ function inUseCalRuns(byIso) {
       last.days.push(iso);
       if (e.inferred) last.inferred = true;
       if (!e.sure) last.unsure = true;
+      if (e.also) last.also.push(e.also);
       return;
     }
     // days = วันที่แท่งนี้ครอบ "และมีข้อมูลจริง" เท่านั้น — วันหยุดที่แท่งลากผ่านไม่นับ
     // ปุ่มแก้ไขใช้รายการนี้ จะได้ไม่ไปสร้างบันทึกให้วันที่เครื่องไม่ได้เดิน
     runs.push({ key, set: e.set, colorKey: e.colorKey, sizeLabel: e.sizeLabel,
       from: iso, to: iso, fromCol: e.col, toCol: e.col, ranDays: 1, kg: e.kg, days: [iso],
-      inferred: !!e.inferred, unsure: !e.sure, note: e.note });
+      inferred: !!e.inferred, unsure: !e.sure, note: e.note, also: e.also ? [e.also] : [] });
   });
   return runs;
 }
@@ -3862,6 +3875,7 @@ function renderInUseCalMachineTimeline() {
           'ครอบ ' + span + ' วัน · เดินงานจริง ' + r.ranDays + ' วัน' + (ton ? ' · ผลิตรวม ' + ton : '')];
         if (r.inferred) tips.push('บางวันยังไม่ได้บันทึกชุดสี ระบบอนุมานจากยอดผลิต (*)');
         if (r.unsure) tips.push('เครื่องเป็นค่าที่ระบบอ้างให้' + (r.note ? ' — ' + r.note : ''));
+        if (r.also && r.also.length) tips.push('เปลี่ยนขนาดกลางวัน (แสดงขนาดที่ผลิตได้มากกว่า): ' + r.also.join(' · '));
         // กดที่แท่งเพื่อแก้ชุด Roll ของช่วงนั้น — เผื่อเลือกชุดผิดไว้แล้วต้องมาสลับทีหลัง
         const editIdx = canEditPlan()
           ? pushInUseCalEditRow({ machine: mc, cat, set: r.set, colorKey: r.colorKey,
