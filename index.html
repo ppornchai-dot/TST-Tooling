@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.12';
+const APP_BUILD = '2026-12-16.13';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -15536,6 +15536,31 @@ function autoFillPlanDayTails() {
   return any;
 }
 
+// เติมเวลา OT ท้ายวันของงานขัด Roll ให้เต็ม (ผู้ใช้ขอ 16 ธ.ค. 69) — วันที่ตั้งเวลาเลิกงานไว้ (เช่นถึง 23:00)
+//   แต่งานสุดท้ายจบก่อน แล้วงานถัดไปไม่มีโควตา OT ของวันนั้น (ตัวปิดช่องว่างในคิวจึงดึงทั้งใบขึ้นมาไม่ได้)
+//   → ตัดชิ้นของงานถัดไปมาเติมเท่าที่พอดีเวลาที่เหลือ ด้วยตัวเดียวกับปุ่ม ⤵ เติมเวลาว่าง
+//   เบา: กวาดรอบเดียว · เฉพาะวันที่ตั้งเวลาเลิกไว้ตั้งแต่วันนี้ · มีเพดานเวลา · ไม่วางงานลงเวลาที่ผ่านไปแล้ว
+const PLAN_TAIL_AUTOFILL_TYPES = ['polish'];
+const PLAN_TAIL_AUTOFILL_MIN = 10;
+function autoFillOtTails() {
+  if (!canEditPlan()) return false;
+  const today = dailyTodayIso(), nowKey = today + ' ' + nowHHMM();
+  const deadline = Date.now() + 150;
+  let any = false;
+  Object.keys(planDayEndTime || {}).sort().forEach(d => {
+    if (d < today || Date.now() > deadline) return;
+    PLAN_TAIL_AUTOFILL_TYPES.forEach(wt => planDayEndShiftsFor(wt).forEach(k => {
+      if (Date.now() > deadline || !planDayEndFor(d, wt, k)) return;
+      const caps = planDayCapsFor(d, wt);
+      const { tail, moves } = planPullForwardPlan(wt, d, k, caps, {});
+      if (!tail || !moves.length || tail.freeMinutes < PLAN_TAIL_AUTOFILL_MIN) return;
+      if (tail.date + ' ' + tail.time < nowKey) return;
+      applyPlanPullForward(wt, k, moves);
+      any = true;
+    }));
+  });
+  return any;
+}
 // fromCloud = ข้อมูลชุดนี้เพิ่งดึงมาจากคลาวด์ (เปิดหน้า · realtime · กลับมาที่แท็บ)
 function tidyPlanAfterStateLoad(fromCloud) {
   let changed = false;
@@ -15543,6 +15568,7 @@ function tidyPlanAfterStateLoad(fromCloud) {
   if (splitMixedSawGrinderTasks()) changed = true;
   if (refreshPlanTaskEndTimes()) changed = true;
   if (autoFixPlanSequencing()) changed = true;
+  if (autoFillOtTails()) changed = true;
   // เดิมเรียก autoFillPlanDayTails() ตรงนี้ด้วย — เอาออกแล้ว
   // ฟังก์ชันนี้ถูกเรียกทุกครั้งที่ได้ข้อมูลใหม่จาก cloud (เปิดหน้า · realtime · กลับมาที่แท็บ)
   // ซึ่งเป็นที่ที่ไม่ควรรันงานหนักแบบวนหลายชั้น — ข้อมูลบางชุดทำให้มันวนจนหน้าเว็บค้าง
