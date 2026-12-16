@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.8';
+const APP_BUILD = '2026-12-16.9';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7920,8 +7920,22 @@ function sawWorkEntries() {
         minutes: pieceMinutesOfTask(t, i, scoped), cat: late ? 'late' : (started ? 'doing' : 'wait') });
     });
   });
-  return out.sort((a, b) => (a.date + (a.task.startTime || '')).localeCompare(b.date + (b.task.startTime || ''))
-    || String(a.r.id).localeCompare(String(b.r.id)));
+  // เรียงตามเวลาเริ่มตามแผนของแต่ละใบ (ผู้ใช้ขอ 16 ธ.ค. 69) — เดิมเรียงตามเวลาเริ่มของงานแล้วตามรหัสใบ
+  //   ใบในงานเดียวกันจึงเรียงตามรหัส ไม่ตรงลำดับในแผน · คิดเวลาไม่ได้ค่อยใช้เวลาเริ่มของงาน
+  const keyOf = e => { const p = planPieceStartKey(e.task, e.idx); return p || (e.date + ' ' + (dashHHMM(e.task.startTime) || '')); };
+  out.forEach(e => { e.sortKey = keyOf(e); });
+  return out.sort((a, b) => a.sortKey.localeCompare(b.sortKey) || String(a.r.id).localeCompare(String(b.r.id)));
+}
+// เวลาเริ่มตามแผนของชิ้นในงาน เป็นข้อความ "YYYY-MM-DD HH:MM" ไว้เรียงลำดับ · คิดไม่ได้ = ''
+function planPieceStartKey(t, idx) {
+  try {
+    const scoped = getMatchingRollsForPlan(t.rollSet, t.rollColor);
+    const k = (t.rollIds || []).filter(i => scoped[i]).indexOf(Number(idx));
+    const bd = k >= 0 ? planTaskPieceBreakdown(t)[k] : null;
+    const r = bd && bd.range;
+    const hm = r && dashHHMM(r.startTime);
+    return hm ? (r.startDate || t.date) + ' ' + hm.padStart(5, '0') : '';
+  } catch (e) { return ''; }
 }
 
 // เวลาตามแผนของชิ้นเดียวในงาน "แผน 08:56 – 09:41 (45 นาที)" — ไว้เทียบกับเวลาทำจริง (ผู้ใช้ขอ 10 ธ.ค. 69)
