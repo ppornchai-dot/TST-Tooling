@@ -2615,7 +2615,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.6';
+const APP_BUILD = '2026-12-16.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7639,9 +7639,18 @@ var prodSawLoading = false;
 // ขนาดใบเลื่อยพร้อมคำนำหน้า "OD" ให้รู้ว่าเลขนั้นคืออะไร (ทะเบียนเก็บเป็นเลขล้วน เช่น 710) — ว่าง/ขีด = ''
 // ป้าย "OD …" บนการ์ด/รายการ = OD ปัจจุบัน (ยังไม่เคยวัดใช้ OD เริ่มต้น)
 // ความหนาใบ (ช่อง kerf ในทะเบียน) — ป้ายเล็กแบบเดียวกับป้าย OD · ไม่ได้กรอกไว้ก็ไม่ขึ้น (ผู้ใช้ขอ 19 พ.ย. 69)
+// แสดงความหนาแบบเดียวกันทุกที่ (ผู้ใช้ขอ 16 ธ.ค. 69) — ทะเบียนกรอกมาปน "4" กับ "4.0" · ตัวเลขแสดงทศนิยมอย่างน้อย 1 ตำแหน่ง
+//   4 / 4.0 → 4.0 · 4.5 → 4.5 · ค่าที่ไม่ใช่ตัวเลขแสดงตามที่กรอก · ไม่แก้ข้อมูลในทะเบียน
+function fmtSawThick(v) {
+  const k = String(v == null ? '' : v).trim().replace(/\s*mm\.?$/i, '');
+  if (!k || k === '—') return '';
+  if (!/^\d+(\.\d+)?$/.test(k)) return k;
+  const n = parseFloat(k);
+  return Number.isInteger(n) ? n.toFixed(1) : String(n);
+}
 function sawThickLabel(r) {
-  const k = String((r || {}).kerf == null ? '' : r.kerf).trim().replace(/\s*mm\.?$/i, '');
-  return k && k !== '—' ? 'หนา ' + k : '';
+  const k = fmtSawThick((r || {}).kerf);
+  return k ? 'หนา ' + k : '';
 }
 // จัดกลุ่มใบตามความหนา (kerf ในทะเบียน) — เรียงบางไปหนา · ไม่ระบุความหนาไว้ท้ายสุด · ลำดับใบในกลุ่มคงตามที่ส่งมา
 function sawThickGroupsOf(xs) {
@@ -7657,7 +7666,7 @@ function sawThickGroupsOf(xs) {
   const num = k => { const v = parseFloat(k); return isFinite(v) ? v : Infinity; };
   return [...m.entries()]
     .sort((a, b) => (a[0] === '') - (b[0] === '') || num(a[0]) - num(b[0]) || a[0].localeCompare(b[0], 'th', { numeric: true }))
-    .map(([k, list]) => ({ key: k, label: k ? 'หนา ' + k + ' mm' : 'ไม่ระบุความหนา', xs: list }));
+    .map(([k, list]) => ({ key: k, label: k ? 'หนา ' + fmtSawThick(k) + ' mm' : 'ไม่ระบุความหนา', xs: list }));
 }
 function sawThickPillHtml(r) {
   const t = sawThickLabel(r);
@@ -9979,7 +9988,7 @@ function sawThickGroupsHtml(col, cardHtml) {
     // กรอบรอบแต่ละกลุ่มความหนา ให้เห็นชัดว่ากลุ่มไหนจบตรงไหน (ผู้ใช้ขอ 24 พ.ย. 69)
     .map(([t, list]) => `<div style="border:1.5px solid var(--border);border-radius:10px;padding:2px 8px 2px;margin:10px 0;background:var(--bg-surface);">
       <div style="display:flex;align-items:center;gap:8px;margin:8px 2px 6px;">
-        <b style="font-size:15px;font-weight:800;color:var(--text-1);white-space:nowrap;">${escapeHtmlAttr(t ? 'หนา ' + t + ' mm' : 'ไม่ระบุความหนา')}</b>
+        <b style="font-size:15px;font-weight:800;color:var(--text-1);white-space:nowrap;">${escapeHtmlAttr(t ? 'หนา ' + fmtSawThick(t) + ' mm' : 'ไม่ระบุความหนา')}</b>
         <span style="flex:1;height:1px;background:var(--border-light);"></span>
         <span style="font-size:12px;font-weight:700;color:var(--text-3);white-space:nowrap;">${list.length} ใบ</span>
       </div>` + list.map(it => cardHtml(it, true)).join('') + `</div>`).join('');
@@ -24415,7 +24424,7 @@ function renderSawMachineList() {
     };
     return header + sawGroupByThick(blades).map(([t, list]) => `
       <div style="display:flex;align-items:center;gap:8px;margin:9px 2px 4px;">
-        <b style="font-size:12.5px;font-weight:800;color:var(--text-1);white-space:nowrap;">${escapeHtmlAttr(t ? 'หนา ' + t + ' mm' : 'ไม่ระบุความหนา')}</b>
+        <b style="font-size:12.5px;font-weight:800;color:var(--text-1);white-space:nowrap;">${escapeHtmlAttr(t ? 'หนา ' + fmtSawThick(t) + ' mm' : 'ไม่ระบุความหนา')}</b>
         <span style="flex:1;height:1px;background:var(--border-light);"></span>
         <span style="font-size:11.5px;font-weight:700;color:var(--text-3);white-space:nowrap;">${list.length} ใบ</span>
       </div>` + list.map(bladeRow).join('')).join('') + sawAddBtnHtml(mc);
@@ -24462,7 +24471,7 @@ function renderSawTable(page) {
       ${sawOdCellsHtml(r)}
       <td>${r.teeth}</td>
       <td>${r.toothHeight || '—'}</td>
-      <td>${r.kerf}</td>
+      <td>${escapeHtmlAttr(fmtSawThick(r.kerf) || r.kerf || '—')}</td>
       <td>${r.machine}</td>
       <td>${sawGrinderNo(r.machine) ? `<span class="chip ${sawGrinderNo(r.machine) === 1 ? 'chip-blue' : 'chip-purple'}" style="white-space:nowrap;">${escapeHtmlAttr(sawGrinderLabel(r.machine))}</span>` : '<span class="muted">—</span>'}</td>
       ${sawUsageCellHtml(r)}
