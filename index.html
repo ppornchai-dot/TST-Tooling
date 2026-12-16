@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.13';
+const APP_BUILD = '2026-12-16.14';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -6041,7 +6041,9 @@ function getWorkingRollEntries(workType) {
     // ยังไม่มีชิ้นที่กดเริ่ม (รอทำ/ค้าง) ก็บอกช่วงเวลาตามแผนด้วย
     const range = dashPlanRangeText(e.planFrom, e.planTo);
     const runHtml = dashRunTimeHtml(e.runPieces, e.planMin, range) || escapeHtmlAttr(dashPlanText(e.planMin, range));
-    return { ...e, who: [...e.whoSet], runHtml, firstDate: [...e.dates].sort()[0], dayCount: e.dates.size,
+    // วันสุดท้าย = วันที่งานในกลุ่มจบตามแผนช้าสุด (งานที่ล้นข้ามวันมีวันเริ่มวันเดียว แต่จบอีกวัน) — ผู้ใช้ขอ 16 ธ.ค. 69
+    const lastDate = [...e.dates].concat(e.planTo ? [e.planTo.date] : []).sort().pop();
+    return { ...e, who: [...e.whoSet], runHtml, firstDate: [...e.dates].sort()[0], lastDate, dayCount: e.dates.size,
              taskId: first && first.id, taskDate: first && first.date, workType: first && first.workType };
   })
     .concat(inserts)
@@ -6155,7 +6157,9 @@ function dashRollWorkingChipHtml(e, accentVar, bgVar) {
   // รวมทุกวันที่วางแผนไว้แล้ว จึงต้องบอกวันด้วย ไม่งั้นไม่รู้ว่าของวันไหน
   // ชุดเดียวกันอาจถูกวางแผนไว้หลายวัน — แสดงวันแรกสุดแล้วต่อท้ายว่ามีอีกกี่วัน
   const dateNote = e.firstDate && e.cat !== 'done'
-    ? ` · ${escapeHtmlAttr(fmtDateThaiShort(parseISODate(e.firstDate)))}${e.dayCount > 1 ? ` +${e.dayCount - 1} วัน` : ''}`
+    ? ` · ${escapeHtmlAttr(fmtDateThaiShort(parseISODate(e.firstDate)))}${e.lastDate && e.lastDate > e.firstDate
+        ? ' – ' + escapeHtmlAttr(fmtDateThaiShort(parseISODate(e.lastDate)))
+        : e.dayCount > 1 ? ` +${e.dayCount - 1} วัน` : ''}`
     : '';
   const style = {
     late:  { border: '1px solid var(--red)',      bg: 'var(--red-dim)',  badge: e.badge || (e.insert ? 'ค้าง' : `ค้าง ${remain} ${unit}`),   badgeColor: 'var(--red)' },
