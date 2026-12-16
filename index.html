@@ -2615,7 +2615,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.5';
+const APP_BUILD = '2026-12-16.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -29278,7 +29278,9 @@ function openDeviceViewFrame(name) {
   el.id = 'device-view-frame';
   el.style.cssText = 'position:fixed;inset:0;z-index:4000;background:rgba(15,23,42,.6);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px;';
   el.onclick = e => { if (e.target === el) closeDeviceViewFrame(); };
-  const src = location.pathname + '?embed=1&viewas=' + encodeURIComponent(name);
+  // ใส่เลขเวอร์ชันใน URL — กรอบนี้เปิด URL แยกจากหน้าหลัก เบราว์เซอร์จึงอาจเปิดเวอร์ชันเก่าจากแคช
+  // ทั้งที่หน้าหลักรีเฟรชแล้ว (เจอ 16 ธ.ค. 69: แก้ปุ่ม › ล้นจอแล้ว แต่กรอบยังขึ้นแบบเดิม)
+  const src = location.pathname + '?embed=1&viewas=' + encodeURIComponent(name) + '&v=' + encodeURIComponent(APP_BUILD);
   el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;color:#fff;font-size:13px;max-width:92vw;">
       <span>📱 หน้าจอของ <b>${escapeHtmlAttr(name)}</b> · ${escapeHtmlAttr(DEVICE_KIND_LABEL[d.kind] || d.kind)} ${d.w}×${d.h}
         <span style="opacity:.75;">· จอที่ใช้ล่าสุด ${escapeHtmlAttr(d.at ? prodSqFmtTime(d.at) : '')}</span></span>
