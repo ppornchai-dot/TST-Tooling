@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.9';
+const APP_BUILD = '2026-12-16.10';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -13725,6 +13725,17 @@ function rollSetColorKeysWithStatus(setName, status) {
 // แผนงานขัด Roll ต้องเลือกได้เฉพาะชุดที่สถานะ "รอขัด" เท่านั้น — ชุดที่ยังไม่ได้แต่งหรือ
 // พร้อมใช้/กำลังใช้งานอยู่ ไม่ควรถูกวางแผนขัด (วางไปแล้วก็ไม่มีใครไปขัดจริง)
 // งานแต่ง (cnc) ยังเลือกได้ทุกชุดเหมือนเดิม เพราะบางครั้งต้องวางล่วงหน้าก่อนสถานะจะเปลี่ยน
+// ชุดสีที่มีงานแต่ง CNC ตามแผนยังไม่จบ (วางแผนไว้ หรือกำลังแต่งอยู่) — วางแผนขัดต่อล่วงหน้าได้ (ผู้ใช้ขอ 16 ธ.ค. 69)
+//   งานแต่งที่ไม่ระบุสี (ทั้งหมด) นับทุกสีของชุดนั้น
+function rollColorHasOpenCnc(setName, colorKey) {
+  const ck = colorKey || NO_COLOR_KEY;
+  return planTasks.some(t => t.workType === 'cnc' && !t.otherWork && t.rollSet === setName
+    && (!t.rollColor || t.rollColor === ck) && planTaskProgressState(t) !== 'done');
+}
+// วางแผนขัดได้ = รอขัดแล้ว หรือยังอยู่ในคิว/กำลังแต่งที่ CNC
+function rollColorPolishPlannable(setName, colorKey) {
+  return rollColorStatusFor(setName, colorKey) === 'waitpolish' || rollColorHasOpenCnc(setName, colorKey);
+}
 function planFormRequiredColorStatus() {
   return planFormWorkType() === 'polish' ? 'waitpolish' : null;
 }
@@ -13758,9 +13769,10 @@ function populatePlanRollSetSelect(selectedSet) {
   let sets = getRollSets();
   if (need) {
     // ชุดที่กำลังแก้อยู่ต้องอยู่ในรายการเสมอ ไม่งั้นเปิดฟอร์มแก้งานเก่าแล้วค่าหาย
-    sets = sets.filter(s => s === selectedSet || rollSetColorKeysWithStatus(s, need).length);
+    sets = sets.filter(s => s === selectedSet || [...new Set(toolingData.roll.filter(r => r.set === s).map(r => r.color || NO_COLOR_KEY))]
+      .some(k => rollColorPolishPlannable(s, k)));
   }
-  const placeholder = need && !sets.length ? '— ไม่มีชุด Roll ที่รอขัด —' : '— เลือก Size Roll —';
+  const placeholder = need && !sets.length ? '— ไม่มีชุด Roll ที่รอขัดหรือแต่ง CNC อยู่ —' : '— เลือก Size Roll —';
   // งานแต่งชุด Roll SQ ที่ย้ายมาทำที่ CNC — ใส่ชุดนั้นไว้ให้ (เลือกชุด SQ ใหม่จากฟอร์ม CNC ไม่ได้ ใช้ปุ่มย้ายบน Dashboard)
   if (isSqPlanSet(selectedSet)) sets = [selectedSet].concat(sets);
   sel.innerHTML = `<option value="">${placeholder}</option>` +
@@ -13800,7 +13812,9 @@ function populatePlanRollColorSelect(setName, selectedColor) {
   const need = planFormRequiredColorStatus();
   let palette = getSetPalette(setName);
   // งานขัด Roll: เหลือเฉพาะชุดสีที่สถานะ "รอขัด" (คงสีที่เลือกไว้เดิมไว้ด้วย ไม่ให้ค่าหายตอนแก้งานเก่า)
-  if (need) palette = palette.filter(c => c.key === selectedColor || rollColorStatusFor(setName, c.key) === need);
+  if (need) palette = palette.filter(c => c.key === selectedColor || rollColorPolishPlannable(setName, c.key))
+    .map(c => rollColorStatusFor(setName, c.key) === need || !rollColorHasOpenCnc(setName, c.key) ? c
+      : { ...c, label: c.label + ' (รอแต่ง CNC)' });
   // สีที่มี Roll จริงอยู่ในชุดนี้ — ใช้ตัดสินว่ามีชุดสีให้เลือกจริงกี่สี
   // (ปาเล็ตต์อาจมีสีที่ยังไม่มี Roll ซึ่งเลือกไปก็ไม่มีชิ้นงาน)
   const used = new Set(toolingData.roll.filter(r => r.set === setName).map(r => r.color || ''));
@@ -13810,7 +13824,7 @@ function populatePlanRollColorSelect(setName, selectedColor) {
   const effective = selectedColor || (usable.length === 1 ? usable[0].key : '');
   // งานขัด Roll ไม่มีตัวเลือก "ทั้งหมด" เพราะจะลากชุดสีที่ยังไม่รอขัดเข้ามาด้วย
   const placeholder = need
-    ? (palette.length ? '— เลือกชุดสีที่รอขัด —' : '— ไม่มีชุดสีที่รอขัดในชุดนี้ —')
+    ? (palette.length ? '— เลือกชุดสีที่รอขัด / แต่ง CNC อยู่ —' : '— ไม่มีชุดสีที่รอขัดในชุดนี้ —')
     : '— ทั้งหมด —';
   sel.innerHTML = `<option value="">${placeholder}</option>` +
     palette.map(c => `<option value="${c.key}"${c.key === effective ? ' selected' : ''}>${c.label}</option>`).join('');
