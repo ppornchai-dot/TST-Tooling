@@ -935,6 +935,9 @@ canvas{display:block;}
 .sidebar-backdrop.open{display:block;}
 /* จอโทรศัพท์: ปุ่มเลื่อนวันเหลือแค่ ‹ › ให้วันที่+ป้ายวันนี้อยู่บรรทัดเดียวกันได้ */
 @media (max-width:480px){ .daily-datenav-row .dnav-txt{display:none;} }
+/* ปุ่มเลื่อนวัน — ให้กดง่ายบนมือถือ (ผู้ใช้ขอ 16 ธ.ค. 69): อย่างน้อย 44×44 px ลูกศรใหญ่ขึ้น */
+.daily-datenav-row .daily-datenav-btn{min-width:44px;min-height:44px;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0;}
+@media (max-width:480px){ .daily-datenav-row{gap:6px !important;} .daily-datenav-row .daily-datenav-btn{font-size:24px;line-height:1;padding:0 10px;} #daily-daterange-trigger{padding:0 2px !important;gap:5px !important;} #daily-daterange-trigger > span[aria-hidden]{display:none;} #daily-daterange-label{font-size:17px !important;} }
 
 @media (max-width:900px){
   .hamburger-btn{display:flex;}
@@ -2611,7 +2614,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.3';
+const APP_BUILD = '2026-12-16.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
