@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.15';
+const APP_BUILD = '2026-12-16.16';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -6052,6 +6052,7 @@ function getWorkingRollEntries(workType) {
       firstDate: d, dayCount: 1,
       insert: true, taskId: t.id, taskDate: d, workType: wt,
       badge: paused && cat === 'doing' ? 'พักงาน' : undefined,
+      startKey: dashHHMM(((dailyActualTimes[d] || {})[t.id] || {}).startTime) || dashHHMM(t.time) || '',
       runHtml: dashInsertTimeHtml(t, d, st, wt),
       detailNote: escapeHtmlAttr(t.who ? String(t.who) : 'ยังไม่ระบุผู้รับผิดชอบ'),
     });
@@ -6070,8 +6071,16 @@ function getWorkingRollEntries(workType) {
              taskId: first && first.id, taskDate: first && first.date, workType: first && first.workType };
   })
     .concat(inserts)
-    .sort((a, b) => a.firstDate !== b.firstDate
-      ? String(a.firstDate).localeCompare(String(b.firstDate)) : a.set.localeCompare(b.set, 'th'));
+    // เรียงตามเวลาเริ่มตามแผน (วัน + เวลา) ให้ตรงลำดับคิวในหน้าวางแผน (ผู้ใช้ขอ 16 ธ.ค. 69)
+    // เดิมเรียงแค่วันที่ แล้วเรียงตามชื่อ — งานวันเดียวกันจึงสลับลำดับกับแผน
+    .sort((a, b) => {
+      const ka = dashWorkingSortKey(a), kb = dashWorkingSortKey(b);
+      return ka !== kb ? ka.localeCompare(kb) : a.set.localeCompare(b.set, 'th');
+    });
+}
+function dashWorkingSortKey(e) {
+  if (e.planFrom && e.planFrom.date) return e.planFrom.date + ' ' + e.planFrom.time;
+  return String(e.firstDate || '') + ' ' + (e.startKey || '99:99');
 }
 
 // ─── งานที่ทำเสร็จแล้วของวันนี้ (ผู้ใช้ขอ 3 ธ.ค. 69) — กลุ่ม "เสร็จวันนี้" ท้ายการ์ดกำลังแต่ง/ขัด/ลับคม ────
