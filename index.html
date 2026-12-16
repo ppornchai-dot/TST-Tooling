@@ -937,7 +937,7 @@ canvas{display:block;}
 @media (max-width:480px){ .daily-datenav-row .dnav-txt{display:none;} }
 /* ปุ่มเลื่อนวัน — ให้กดง่ายบนมือถือ (ผู้ใช้ขอ 16 ธ.ค. 69): อย่างน้อย 44×44 px ลูกศรใหญ่ขึ้น */
 .daily-datenav-row .daily-datenav-btn{min-width:44px;min-height:44px;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0;}
-@media (max-width:480px){ .daily-datenav-row{gap:6px !important;} .daily-datenav-row .daily-datenav-btn{font-size:24px;line-height:1;padding:0 10px;} #daily-daterange-trigger{padding:0 2px !important;gap:5px !important;} #daily-daterange-trigger > span[aria-hidden]{display:none;} #daily-daterange-label{font-size:17px !important;} }
+@media (max-width:480px){ .daily-datenav-row{gap:6px !important;} .daily-datenav-row .daily-datenav-btn{font-size:24px;line-height:1;padding:0 10px;} #daily-daterange-trigger{padding:0 2px !important;gap:3px 5px !important;} #daily-daterange-trigger > span[aria-hidden]{display:none;} #daily-daterange-label{font-size:17px !important;} }
 
 @media (max-width:900px){
   .hamburger-btn{display:flex;}
@@ -2031,8 +2031,9 @@ canvas{display:block;}
       <!-- แถบเลื่อนวัน: บรรทัดเดียวเสมอ (จอแคบย่อปุ่มเหลือ ‹ ›) · เอาปุ่ม "วันนี้" ออกแล้ว — ป้ายวันนี้/พรุ่งนี้อยู่ข้างวันที่ เลือกวันจากปฏิทินได้ -->
       <div class="daily-datenav-row" style="display:flex;flex-wrap:nowrap;gap:10px;margin-bottom:16px;align-items:center;">
         <button class="btn btn-ghost btn-sm daily-datenav-btn" data-daynav="-1" onclick="dailyNav(-1)">‹<span class="dnav-txt"> ก่อนหน้า</span></button>
-        <div style="position:relative;display:inline-flex;">
-          <span id="daily-daterange-trigger" onclick="openDailyDatePicker(event)" title="คลิกเพื่อเลือกวันที่" style="padding:0 8px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;">
+        <!-- ส่วนกลางหดได้ ป้ายตกบรรทัดได้ — ปุ่ม ‹ › ต้องอยู่ในจอเสมอ (ข้อความสองภาษาของแอดมิน "ดูเป็น: ซอ" ยาวจนดันปุ่ม › ล้นจอ 16 ธ.ค. 69) -->
+        <div style="position:relative;display:inline-flex;flex:0 1 auto;min-width:0;">
+          <span id="daily-daterange-trigger" onclick="openDailyDatePicker(event)" title="คลิกเพื่อเลือกวันที่" style="padding:0 8px;cursor:pointer;display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 7px;min-width:0;">
             <span aria-hidden="true" style="font-size:18px;">📅</span>
             <span id="daily-daterange-label" style="font-size:19px;font-weight:800;color:var(--text-1);">2 ก.ค. 2569</span>
             <span id="daily-daterange-rel" class="chip chip-blue" style="display:none;"></span>
@@ -2614,7 +2615,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.4';
+const APP_BUILD = '2026-12-16.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
