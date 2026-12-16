@@ -1337,6 +1337,7 @@ canvas{display:block;}
           <div class="card-header">
             <span class="card-title" style="font-size:17px;color:var(--amber);display:inline-flex;align-items:center;gap:8px;">
               <span style="width:11px;height:11px;border-radius:50%;background:var(--amber);flex-shrink:0;"></span>ชุด Roll กำลังแต่ง</span>
+            <span id="dash-roll-dressing-ot"></span>
             <span style="margin-left:auto;font-size:12px;color:var(--text-3);">
               <span id="dash-roll-dressing-count" style="font-weight:700;color:var(--amber);">0</span> ชุด<span id="dash-roll-dressing-count-note"></span>
             </span>
@@ -1347,6 +1348,7 @@ canvas{display:block;}
           <div class="card-header">
             <span class="card-title" style="font-size:17px;color:var(--purple);display:inline-flex;align-items:center;gap:8px;">
               <span style="width:11px;height:11px;border-radius:50%;background:var(--purple);flex-shrink:0;"></span>ชุด Roll กำลังขัด</span>
+            <span id="dash-roll-polishing-ot"></span>
             <span style="margin-left:auto;font-size:12px;color:var(--text-3);">
               <span id="dash-roll-polishing-count" style="font-weight:700;color:var(--purple);">0</span> ชุด<span id="dash-roll-polishing-count-note"></span>
             </span>
@@ -2615,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.7';
+const APP_BUILD = '2026-12-16.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -6308,6 +6310,25 @@ function dashWorkingCountNote(entries) {
   return parts.length ? ' (' + parts.map(x => x[0] + ' ' + x[1]).join(' · ') + ')' : '';
 }
 
+// ป้าย OT ของวันนี้ ข้างหัวการ์ดงานบน Dashboard (ผู้ใช้ขอ 16 ธ.ค. 69) — ทุกแท็บ (Roll / Roll SQ / ใบเลื่อย)
+// ใช้เวลาเลิกงานของวัน (planDayEndTime) ตัวเดียวกับป้าย OT หน้างานประจำวัน · ไม่มี OT = ไม่ขึ้นป้าย
+function dashOtChipHtml(workType) {
+  const iso = dailyTodayIso();
+  const multi = planDayEndShiftsFor(workType).length > 1;
+  const parts = [], tips = [];
+  planDayEndShiftsFor(workType).forEach(k => {
+    const end = planDayEndFor(iso, workType, k);
+    const ot = end ? otMinutesFromDayEnd(end, workType, k) : 0;
+    if (!ot) return;
+    parts.push((multi ? SHIFTS[k].label + ' ' : '') + end);
+    const auto = (planDayEndAuto[iso] || {})[workType];
+    tips.push('วันนี้ ' + planWorkTypeShortLabel(workType) + ' ' + SHIFTS[k].label + ' เลิก ' + end + ' (OT ' + formatMinutesAsHm(ot).replace('≈ ', '') + ')'
+      + (auto && auto.end === end && k === 'morning' ? ' — ระบบตั้งให้ เพราะเครื่องผลิตเลิกหลัง ' + SAW_AUTO_OT_END + ': '
+        + auto.machines.map(x => x.m + ' ' + x.end).join(', ') : ''));
+  });
+  if (!parts.length) return '';
+  return `<span class="chip chip-red" title="${escapeHtmlAttr(tips.join('\n'))}" style="font-size:12px;font-weight:800;flex-shrink:0;">OT ${escapeHtmlAttr(parts.join(' · '))}</span>`;
+}
 function renderDashboardWorkingRoll() {
   [
     { workType: 'cnc',    listId: 'dash-roll-dressing-list',  countId: 'dash-roll-dressing-count',  accent: 'var(--amber)',  bg: 'var(--amber-dim)',  empty: 'ยังไม่มีชุด Roll ที่กำลังแต่งหรือวางแผนไว้' },
@@ -6315,6 +6336,8 @@ function renderDashboardWorkingRoll() {
   ].forEach(cfg => {
     const el = document.getElementById(cfg.listId);
     if (!el) return;
+    const otEl = document.getElementById(cfg.listId.replace(/-list$/, '-ot'));
+    if (otEl) otEl.innerHTML = dashOtChipHtml(cfg.workType);
     const entries = getWorkingRollEntries(cfg.workType).concat(dashDoneTodayEntries(cfg.workType)).map(e => dashSqPlanEntry(e));
     const groups = ROLL_WORK_CAT_META.map(m => ({ ...m, list: entries.filter(e => e.cat === m.cat) }));
     const countEl = document.getElementById(cfg.countId);
@@ -7052,7 +7075,7 @@ function dashSqWorkingCardHtml(sets) {
   return `<div class="card" style="margin-bottom:18px;">
     <div class="card-header">
       <span class="card-title" style="font-size:17px;color:${accent};display:inline-flex;align-items:center;gap:8px;">
-        <span style="width:11px;height:11px;border-radius:50%;background:${accent};"></span>ชุด Roll SQ กำลังแต่ง</span>
+        <span style="width:11px;height:11px;border-radius:50%;background:${accent};"></span>ชุด Roll SQ กำลังแต่ง</span>${dashOtChipHtml('sq')}
       <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${accent};">${entries.filter(e => e.cat !== 'done').length}</b> ชุด${escapeHtmlAttr(dashWorkingCountNote(entries))}</span>
     </div>
     <div style="padding:4px 14px 10px;">
@@ -8038,7 +8061,7 @@ function sawWorkingCardHtml() {
   return `<div class="card" style="margin-bottom:18px;">
     <div class="card-header">
       <span class="card-title" style="font-size:17px;color:${accent};display:inline-flex;align-items:center;gap:8px;">
-        <span style="width:11px;height:11px;border-radius:50%;background:${accent};"></span>ใบเลื่อยกำลังลับคม</span>
+        <span style="width:11px;height:11px;border-radius:50%;background:${accent};"></span>ใบเลื่อยกำลังลับคม</span>${dashOtChipHtml('saw')}
       <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${accent};">${entries.filter(e => e.cat !== 'done').length}</b> ใบ${escapeHtmlAttr(dashWorkingCountNote(entries))}</span>
     </div>
     <div style="padding:4px 14px 10px;">
