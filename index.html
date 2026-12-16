@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.10';
+const APP_BUILD = '2026-12-16.11';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -16275,9 +16275,17 @@ function planDayEndShiftsFor(workType) {
 // ─── ฟอร์มตั้งเวลาเลิกงานของวัน ──────────────────────────────────────────────
 let dayEndTarget = null; // { dateIso, workType, onlyShift }
 // กะที่ฟอร์มตั้งเวลาเลิกงานกำลังแก้อยู่
+// งานขัด Roll: กะดึกมีเฉพาะวันที่กดเพิ่มกะดึก (ปุ่ม 🌙) — ยังไม่เพิ่ม = ตั้ง OT ได้เฉพาะกะเช้า (ผู้ใช้ขอ 16 ธ.ค. 69)
+//   ถือว่ามีกะดึก = มีงานขัดกะดึกของวันนั้น หรือเคยตั้งเวลาเลิกกะดึกไว้แล้ว (ให้แก้/ลบค่าเดิมได้)
+function planPolishHasNight(dateIso) {
+  return planTasks.some(t => t && t.workType === 'polish' && t.shift === 'night' && taskDisplayDate(t) === dateIso)
+    || !!planDayEndFor(dateIso, 'polish', 'night');
+}
 function dayEndFormShifts() {
   if (!dayEndTarget) return [];
-  return dayEndTarget.onlyShift ? [dayEndTarget.onlyShift] : planDayEndShiftsFor(dayEndTarget.workType);
+  if (dayEndTarget.onlyShift) return [dayEndTarget.onlyShift];
+  const { workType, dateIso } = dayEndTarget;
+  return planDayEndShiftsFor(workType).filter(k => !(workType === 'polish' && k === 'night' && !planPolishHasNight(dateIso)));
 }
 
 // onlyShift (ถ้าส่งมา) = ตั้งเวลาเลิกงานของกะนั้นกะเดียว ไม่แตะกะอื่นของวันเดียวกัน
@@ -16302,7 +16310,8 @@ function openPlanDayEndModal(dateIso, workType, onlyShift) {
   document.getElementById('modal-body').innerHTML = `
     <div class="muted" style="font-size:12px;line-height:1.6;margin-bottom:10px;">
       กรอกว่าวันนี้ทีม${escapeHtmlAttr(workType === 'polish' ? 'ขัด Roll' : workType === 'sq' ? 'แต่ง Roll SQ' : workType === 'cnc' ? 'CNC' : planWorkTypeShortLabel(workType))}เลิกงานกี่โมง แล้วระบบจะคิดเวลา OT ให้ทุกงานของวันนี้เอง<br>
-      เลิกเท่ากับหรือก่อนหมดเวลาปกติ = ไม่มี OT · เลิกช้าสุดได้ถึง <b>${escapeHtmlAttr(planDayEndShiftsFor(workType).map(k => SHIFTS[k].label + ' ' + planDayEndMaxFor(workType, k)).join(' · '))}</b><br>
+      เลิกเท่ากับหรือก่อนหมดเวลาปกติ = ไม่มี OT · เลิกช้าสุดได้ถึง <b>${escapeHtmlAttr(dayEndFormShifts().map(k => SHIFTS[k].label + ' ' + planDayEndMaxFor(workType, k)).join(' · '))}</b><br>
+      ${workType === 'polish' && !dayEndFormShifts().includes('night') ? 'กะดึก: วันนี้ยังไม่มีกะดึก — กดปุ่ม 🌙 ในช่องวันเพื่อเพิ่มกะดึกก่อน แล้วจึงตั้ง OT กะดึกได้<br>' : ''}
       บันทึกแล้ว: งานที่เกินเวลาจะไหลไปวันถัดไปให้เอง และถ้าเวลายังเหลือจะถามว่าจะดึงงานวันถัดไปมาเติมไหม
     </div>
     <div class="modal-row full">${rows}</div>
