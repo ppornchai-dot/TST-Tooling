@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.14';
+const APP_BUILD = '2026-12-16.15';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5935,6 +5935,26 @@ function dashRunTimeHtml(runPieces, planMin, planRange) {
   if (plan) parts.push(escapeHtmlAttr(plan));
   return parts.join(' · ');
 }
+// เวลาของงานแทรกบนการ์ด Dashboard แบบเดียวกับงานตามแผน (ผู้ใช้ขอ 16 ธ.ค. 69)
+//   กำลังทำ: "เริ่ม 10:30 · กำลังทำ 23 นาที" (ตัวนับเดินเอง) · พักงาน: "เริ่ม 10:30 · พักงานตั้งแต่ 11:00"
+//   ยังไม่เริ่ม: เวลาที่ลงงานไว้ — งานแทรกไม่มีเวลาตามแผน
+function dashInsertTimeHtml(t, d, st, wt) {
+  const a = (dailyActualTimes[d] || {})[t.id] || {};
+  const start = dashHHMM(a.startTime);
+  if ((st === 'in_progress' || st === 'paused') && start) {
+    const parts = [escapeHtmlAttr('เริ่ม ' + start)];
+    if (st === 'in_progress') {
+      const at = pieceStartTimestamp({ date: d, startTime: start }, start);
+      if (at != null) parts.push(`<span class="daily-run-min" data-at="${at}" data-wt="${escapeHtmlAttr(wt || '')}" data-date="${escapeHtmlAttr(d)}"
+        data-start="${escapeHtmlAttr(start)}" data-std="" data-paused="0" style="font-weight:800;"></span>`);
+    } else if (dashHHMM(a.pausedAt)) {
+      parts.push('<b>' + escapeHtmlAttr('พักงานตั้งแต่ ' + dashHHMM(a.pausedAt)) + '</b>');
+    }
+    return parts.join(' · ');
+  }
+  const added = dashHHMM(t.time);
+  return added ? escapeHtmlAttr('ลงงาน ' + added) : '';
+}
 function getWorkingRollEntries(workType) {
   // การ์ดนี้วาดนอกรอบของหน้าวางแผน — ล้างแคชนาทีต่อชิ้นเองก่อน ไม่งั้นสัดส่วนค้างของเก่า
   if (typeof clearPlanGroupPieceMinutesCache === 'function') clearPlanGroupPieceMinutesCache();
@@ -6023,14 +6043,17 @@ function getWorkingRollEntries(workType) {
     const st = (dailyStatusByDate[d] || {})[t.id];
     if (st === 'done') return;                       // ทำเสร็จแล้ว ไม่ใช่งานค้าง
     const started = st === 'in_progress';
-    const cat = (d < today) ? 'late' : (started ? 'doing' : 'wait');
+    const paused = st === 'paused';
+    const cat = (d < today) ? 'late' : (started || paused ? 'doing' : 'wait');
     inserts.push({
       set: insertTaskLabel(t) || 'งานแทรก', colorKey: NO_COLOR_KEY, cat,
       colorLabel: 'งานแทรก', dot: 'var(--text-3)',
       doing: started ? 1 : 0, done: 0, total: 1, active: started,
       firstDate: d, dayCount: 1,
       insert: true, taskId: t.id, taskDate: d, workType: wt,
-      detailNote: t.who ? String(t.who) : 'ยังไม่ระบุผู้รับผิดชอบ',
+      badge: paused && cat === 'doing' ? 'พักงาน' : undefined,
+      runHtml: dashInsertTimeHtml(t, d, st, wt),
+      detailNote: escapeHtmlAttr(t.who ? String(t.who) : 'ยังไม่ระบุผู้รับผิดชอบ'),
     });
   });
 
@@ -6141,7 +6164,7 @@ function dashDoneTodayEntries(workType) {
     list.push({ set: insertTaskLabel(t) || 'งานแทรก', colorKey: NO_COLOR_KEY, cat: 'done', colorLabel: 'งานแทรก',
       dot: 'var(--text-3)', done: 1, total: 1, doing: 0, firstDate: today, dayCount: 1, lastEnd: String(a.endTime || ''),
       insert: true, taskId: t.id, taskDate: d, workType, badge: '✓ เสร็จ',
-      detailNote: [a.endTime ? 'จบ ' + a.endTime : '', t.who ? String(t.who) : ''].filter(Boolean).join(' · ') });
+      detailNote: escapeHtmlAttr([a.startTime ? 'เริ่ม ' + a.startTime : '', a.endTime ? 'จบ ' + a.endTime : '', t.who ? String(t.who) : ''].filter(Boolean).join(' · ')) });
   });
   // จบล่าสุดอยู่บนสุด
   return list.sort((a, b) => String(b.lastEnd).localeCompare(String(a.lastEnd)));
@@ -11670,7 +11693,9 @@ function refreshDailyRunMinutes() {
     const at = Number(el.dataset.at);
     const paused = Math.max(0, parseFloat(el.dataset.paused) || 0);
     // นับเฉพาะเวลาทำงาน — พักเที่ยง/หลังเลิกงาน/วันหยุด หยุดนับเองแล้วนับต่อเองตอนเข้างาน (ผู้ใช้ขอ 28 พ.ย. 69)
-    const task = el.dataset.tid ? planTasks.find(x => x.id === el.dataset.tid) : null;
+    // งานแทรกไม่มีใบงานในแผน — ใช้ประเภทงานของมันเองนับเวลาทำงาน (data-wt)
+    const task = el.dataset.tid ? planTasks.find(x => x.id === el.dataset.tid)
+      : el.dataset.wt ? { workType: el.dataset.wt, shift: 'morning', date: el.dataset.date || dailyTodayIso() } : null;
     const wk = isFinite(at) && task ? planWorkMinutesBetween(task, at, Date.now()) : null;
     const mins = !isFinite(at) ? null
       : Math.max(0, (wk ? wk.worked : Math.floor((Date.now() - at) / 60000)) - paused);
