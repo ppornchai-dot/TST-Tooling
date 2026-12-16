@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.11';
+const APP_BUILD = '2026-12-16.12';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -15342,6 +15342,22 @@ function rechainPlanTasksAfter(taskId, orderedIds) {
   return moved;
 }
 
+// ปิดช่องว่างในคิว (ผู้ใช้ขอ 16 ธ.ค. 69): งานขัด Roll มีเวลาว่างในวันแล้วยังมีงานวันถัดไป → ดึงงานถัดไปขึ้นมาต่อให้เต็มเวลา
+//   ขยับเฉพาะงานที่ยังไม่เริ่ม · ไม่ใช่ "งานอื่นๆ" · ไม่ถูกตรึงกับเวลาทำจริง · และจุดต่อต้องไม่อยู่ในอดีต
+//   (งานก่อนหน้าจบไปแล้วก่อนตอนนี้ = ตัวดึงงานมาเริ่ม "ตอนนี้" จัดการแทน ไม่ย้อนงานไปวางเวลาที่ผ่านไปแล้ว)
+const PLAN_GAP_CLOSE_TYPES = ['polish'];
+// คืนจุดเริ่มใหม่ที่ดึงขึ้นมาได้จริง (ตามโควตา OT ของงานนั้นเอง) · ดึงไม่ได้/ไม่ได้เร็วขึ้น = null
+//   ต้องคิดด้วยโควตาของงานตัวเอง ไม่งั้นจุดต่อจากงานก่อนหน้า (ที่มี OT) อาจอยู่นอกเวลาของงานนี้
+//   แล้วตัวจัดเวลาเริ่มจะดันกลับไปวันถัดไป — ดึงขึ้น/ดันกลับวนไม่จบ
+function planGapCloseTarget(t, targetDate, targetTime) {
+  if (!t || !PLAN_GAP_CLOSE_TYPES.includes(t.workType) || t.otherWork) return null;
+  if (planTaskProgressState(t) !== 'wait') return null;
+  const adv = advanceToShiftWindow(planScheduleShiftFor(t.workType, t.shift), targetDate, targetTime, t.otCapMinutesByShift || {}, t.workType);
+  if (!adv || !adv.date || !adv.time) return null;
+  const k = adv.date + ' ' + adv.time;
+  if (k < dailyTodayIso() + ' ' + nowHHMM()) return null;
+  return k < t.date + ' ' + t.startTime ? adv : null;
+}
 function autoFixPlanSequencing() {
   const workTypes = Object.keys(PLAN_WORKTYPE_META);
   let anyChanged = false;
@@ -15411,11 +15427,16 @@ function autoFixPlanSequencing() {
         // (ผู้ใช้ขอ 15 ธ.ค. 69: งานวันนี้ทำครบแล้วดึงงานถัดไปมาเริ่มตอนนี้ — ถ้ายึดเวลาจบตามแผน งานที่ดึงมาจะถูกดันกลับ)
         const prevEnd = planTaskDoneEarlyEnd(prev) || { date: prev.endDate, time: prev.endTime };
         const target = nextValidPlanContinuePoint(schedPrev, prevEnd.date, prevEnd.time, prev.otCapMinutesByShift, prev.workType);
-        const targetDate = target.date, targetTime = target.time;
+        let targetDate = target.date, targetTime = target.time;
         // เทียบเป็น "ทับซ้อนจริงไหม" ไม่ใช่แค่ "ต่างจากจุดต่อเนื่องพอดีไหม" — เริ่มพอดี (เท่ากับ) หรือเริ่มทีหลัง (มีช่องว่างที่ตั้งใจเว้นไว้) ถือว่าไม่ทับซ้อน ปล่อยผ่านไม่แก้ให้
         const curKey = cur.date + ' ' + cur.startTime;
         const targetKey = targetDate + ' ' + targetTime;
-        if (curKey >= targetKey) continue;
+        if (curKey === targetKey) continue;
+        if (curKey > targetKey) {
+          const g = planGapCloseTarget(cur, targetDate, targetTime);
+          if (!g) continue;
+          targetDate = g.date; targetTime = g.time;
+        }
         if (planTaskTimeLocked(cur)) continue; // ทำเสร็จแล้ว/อดีต — ไม่ขยับ (prev ยังใช้เป็นจุดต่อเวลาให้งานถัดไปได้ตามเดิม)
         // เวลาเริ่มถูกตรึงไว้กับเวลาที่ช่างเริ่มทำจริงแล้ว — ดันกลับไม่ได้ ไม่งั้นแผนจะเด้งกลับไปเวลาเดิมทันที
         // ที่ reanchorPlanTaskToActual ย้ายมาให้ตรงความจริง (ช่วงที่ทับซ้อนไปแก้ที่ใบก่อนหน้าแทน)
