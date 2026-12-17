@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.11';
+const APP_BUILD = '2026-12-17.12';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7443,6 +7443,8 @@ function handleProdEventRows(rows, silent) {
     if (!evs.length) return;
     const fresh = prodFilterNotified(kind, evs, silent);
     if (fresh.length) showProdChangePopup(kind, fresh.sort((a, b) => a.at.localeCompare(b.at)));
+    // ตามเก็บซ้ำ (รายการที่เครื่องนี้รับไปแล้ว) ไม่ต้องดึงระบบผลิตใหม่ — กันดึงถี่ (ตามข้อตกลงกับฝ่ายผลิต)
+    if (!fresh.length && !silent) return;
     // ข้อมูลระบบผลิตที่แอปถืออยู่เก่าแล้ว — เปิดหน้าใบเลื่อย/SQ ครั้งถัดไปให้ดึงใหม่
     if (kind === 'saw') prodSawLive.at = 0; else prodSqLive.at = 0;
     // กำลังเปิดดูการ์ดของชนิดนั้นอยู่ (ใช้งานจริง) — ดึงใหม่ทันที ไม่ต้องรอเปลี่ยนหน้า
@@ -7472,16 +7474,34 @@ async function catchUpProdEvents() {
     handleProdEventRows(data, firstRun);
   } catch (e) { /* ข้ามไป */ }
 }
+// เจอจริง 17 ธ.ค. 69: ถอด 191 เด้งที่เครื่องช่างลับคม แต่ไม่เด้งที่เครื่อง Admin — การเชื่อม realtime หลุดเงียบๆ
+//   (เปิดหน้าค้างไว้นาน/จอไม่ได้ปิด จึงไม่มี visibilitychange มาตามเก็บ) → ต่อใหม่เองเมื่อหลุด
+//   + ตามเก็บเมื่อต่อสำเร็จ / กลับมาที่หน้าต่าง / เน็ตกลับมา / ทุก 2 นาทีตอนเปิดจออยู่
+//   อ่านแค่ตาราง prod_events ของเราเอง ไม่ได้ดึงระบบผลิต
+let prodEventsChannel = null, prodEventsRetryTimer = null;
 function subscribeProdEvents() {
   if (!supabaseClient) return;
-  supabaseClient
+  if (prodEventsChannel) { try { supabaseClient.removeChannel(prodEventsChannel); } catch (e) { /* ข้าม */ } prodEventsChannel = null; }
+  const ch = supabaseClient
     .channel('prod_events_ins')
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'prod_events' }, payload => {
       try { handleProdEventRows([payload.new]); } catch (e) { /* ป็อปอัพพังไม่ให้กระทบส่วนอื่น */ }
     })
-    .subscribe();
+    .subscribe(status => {
+      if (ch !== prodEventsChannel) return;
+      if (status === 'SUBSCRIBED') { prodEventsCatchAt = 0; catchUpProdEvents(); }
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        if (!prodEventsRetryTimer) prodEventsRetryTimer = setTimeout(() => { prodEventsRetryTimer = null; subscribeProdEvents(); }, 10000);
+      }
+    });
+  prodEventsChannel = ch;
   catchUpProdEvents();
+  if (subscribeProdEvents.hooked) return;
+  subscribeProdEvents.hooked = true;
   document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUpProdEvents(); });
+  window.addEventListener('focus', () => catchUpProdEvents());
+  window.addEventListener('online', () => subscribeProdEvents());
+  setInterval(() => { if (!document.hidden) catchUpProdEvents(); }, 120000);
 }
 // ─── ใครเห็นป็อปอัพแจ้งเตือนประเภทไหน (ผู้ใช้ขอ 4 ธ.ค. 69) ─────────────────────────────
 // ช่างเห็นเฉพาะงานของตัวเอง: ใบเลื่อย → ช่างลับคมใบเลื่อย · Roll SQ → ช่างแต่ง Roll SQ · Roll → ช่าง CNC + ช่างขัด Roll
@@ -7821,7 +7841,7 @@ function rerenderProdSawViews() {
 var sawGrindPlanMemo = null;
 function sawGrindPlanInfo() {
   if (sawGrindPlanMemo && Date.now() - sawGrindPlanMemo.at < 2000) return sawGrindPlanMemo;
-  const done = new Map(), planned = new Map(), working = new Map();
+  const done = new Map(), doneMs = new Map(), planned = new Map(), working = new Map();
   const sawTasks = new Map((planTasks || []).filter(t => t && t.workType === 'saw').map(t => [t.id, t]));
   const started = [];
   Object.keys(dailyPieceStatus || {}).forEach(dt => {
@@ -7834,6 +7854,8 @@ function sawGrindPlanInfo() {
         if (e.status === 'done') {
           const prev = done.get(k);
           if (!prev || dt > prev) done.set(k, dt);
+          const ms = Number(e.doneAtMs) || 0;
+          if (ms > (doneMs.get(k) || 0)) doneMs.set(k, ms);
         } else if (e.status === 'in_progress' || e.status === 'paused') {
           started.push({ k, dt, task: sawTasks.get(tid), entry: e });
         }
@@ -7871,7 +7893,7 @@ function sawGrindPlanInfo() {
       if (!prev || d < prev) queued.set(k, d);
     });
   });
-  sawGrindPlanMemo = { at: Date.now(), done, planned, working, queued };
+  sawGrindPlanMemo = { at: Date.now(), done, doneMs, planned, working, queued };
   return sawGrindPlanMemo;
 }
 // วันลับคมล่าสุดของใบหนึ่ง = ค่าที่ใหม่กว่าระหว่าง "ลับคมล่าสุด" ในทะเบียน กับวันที่กดจบงานลับคมในแผนงาน
@@ -7899,7 +7921,17 @@ function sawUsageInfo(r) {
   // และยังไม่มีการลับคมตั้งแต่วันที่ถอด (ลับวันเดียวกับที่ถอดถือว่าลับแล้ว)
   const last = p && p.rounds[0];   // rounds เรียงใหม่สุดก่อน
   const removedAt = (!open && last && last.endedAt) ? last.endedAt : null;
-  const waiting = !!removedAt && !(ls && ls >= toISODate(new Date(removedAt)));
+  // ถอดวันเดียวกับวันลับล่าสุด — เทียบเวลาจริงที่กดจบลับคม (ผู้ใช้เจอ 17 ธ.ค. 69: 191 ลับเช้า 17 ใส่ C5 11:57 ถอด 16:15
+  //   เดิมเทียบแค่วัน จึงถือว่าลับแล้ว ไม่ขึ้นรอลับคม และไม่ถูกวางแผนอัตโนมัติ)
+  //   ลับก่อนเวลาถอด = ลับรอบก่อน ยังต้องลับใหม่ · ไม่รู้เวลาลับ (มีแต่วันในทะเบียน) ใช้แบบเดิม = ถือว่าลับแล้ว
+  const remDate = removedAt ? toISODate(new Date(removedAt)) : '';
+  let groundAfter = !!(ls && ls >= remDate);
+  if (removedAt && ls && ls === remDate) {
+    const idx = ((toolingData || {}).saw || []).indexOf(r);
+    const gMs = idx >= 0 ? (sawGrindPlanInfo().doneMs || new Map()).get(idx) || 0 : 0;
+    if (gMs && toISODate(new Date(gMs)) === remDate && gMs < Date.parse(removedAt)) groundAfter = false;
+  }
+  const waiting = !!removedAt && !groundAfter;
   return { base, prodT, total: base + prodT, p, sinceGrind, sinceGrindPcs, open, last, removedAt, waiting, lastGrind: ls };
 }
 // "8.91 ตัน · 372 เส้น" — ตันเป็นตัวหลัก เส้นต่อท้าย (จำนวนเส้นมีเฉพาะยอดจากระบบผลิต ยอดตั้งต้นในทะเบียนมีแต่ตัน)
