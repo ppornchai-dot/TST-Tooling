@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.1';
+const APP_BUILD = '2026-12-17.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7329,6 +7329,10 @@ function prodSawCodeFixOf(code, endedAt) {
 //   จับรอบจาก เครื่อง + สี + เลขเดิม + เวลาใส่ (ในนาทีนั้น เวลาไทย) — รอบอื่นของเลข 1 ไม่โดน
 const PROD_SQ_CODE_FIX = [
   { machine: 'P4', color: 'gold', from: '1', to: '7', startedFrom: '2026-12-09T15:52:00+07:00', startedTo: '2026-12-09T15:53:00+07:00' },
+  //   เคส 17 ธ.ค. 69: เครื่อง P4 สีฟ้า เปลี่ยน SQ 21:11–21:26 (งาน PS 4x2 White Orange) ลงเป็นชุด "0" — ชุดจริงคือ No.3
+  //   รูปจากหน้างานไม่บอกวันที่ (น่าจะคืน 16 ธ.ค.) — คลุมช่วง 21:05–21:35 ทั้งวันที่ 16 และ 17 · ชุด "0" ไม่มีอยู่จริง จึงไม่โดนรอบอื่น
+  { machine: 'P4', color: 'blue', from: '0', to: '3', startedFrom: '2026-12-16T21:05:00+07:00', startedTo: '2026-12-16T21:35:00+07:00' },
+  { machine: 'P4', color: 'blue', from: '0', to: '3', startedFrom: '2026-12-17T21:05:00+07:00', startedTo: '2026-12-17T21:35:00+07:00' },
 ];
 function prodSqCodeFixOf(r) {
   const t = Date.parse(r.started_at || '');
