@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-16.16';
+const APP_BUILD = '2026-12-17.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7006,6 +7006,11 @@ function dashSqPlanEntry(e, inSqCard) {
     set: (inSqCard === true ? '' : 'Roll SQ ') + (h ? String(h.sizeSq || '').trim() + ' ' + sqSetOrdinalLabel(h) : 'ชุดที่ถูกลบไปแล้ว'),
     colorLabel: h ? cm.label : '', dot: cm.dot };
   out.actionHtml = sqMoveTagHtml(out, inSqCard === true);
+  // เวลาถอดจากเครื่อง (ระบบผลิต) ต่อท้ายชื่อชุด ตัวจางแบบการ์ดใบเลื่อย (ผู้ใช้ขอ 17 ธ.ค. 69)
+  if (inSqCard === true && h) {
+    const rm = prodSqRemovedFor(sqPlanSetKeyOf(e.set));
+    if (rm && rm.endedAt) out.setNote = 'ถอด ' + prodSqFmtTime(rm.endedAt) + (rm.machine ? ' · เครื่อง ' + rm.machine : '');
+  }
   // ชุด SQ ที่แต่งที่ CNC แล้วขัด Roll เสร็จ — กดแล้วไปที่งานแต่งของ CNC แทนงานขัด (ผู้ใช้ขอ 14 ธ.ค. 69)
   // OD ล่าสุดที่วัดได้หลังแต่งอยู่ในแถวงาน CNC ส่วนงานขัดไม่มีค่า OD ให้ดู
   if (out.cat === 'done' && out.workType === 'polish') {
