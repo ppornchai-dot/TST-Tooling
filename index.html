@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.3';
+const APP_BUILD = '2026-12-17.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11149,9 +11149,17 @@ function renderCurrentPlanView() {
   // แท็บลับคมใบเลื่อย: ดึงเวลาเลิกงานของเครื่องผลิตมาตั้ง OT ให้เอง (ดึงเฉพาะตอนเปิดดู ใช้ผลเดิม 5 นาที)
   if (currentPlanWorkType === 'saw' && canEditPlan()) { try { loadProdShiftPlan(); } catch (e) { console.error('loadProdShiftPlan', e); } }
   renderWorkTypeTabs();
-  if (currentPlanView === 'day') renderPlanDay();
-  else if (currentPlanView === 'week') renderPlanWeek();
-  else if (currentPlanView === 'month') renderPlanMonth();
+  // วาดไม่สำเร็จ (error กลางทาง) เดิมปฏิทินค้างของแท็บก่อนหน้าไว้ — ปุ่มแท็บเป็น CNC แต่เนื้อหาเป็นลับคมใบเลื่อย (ผู้ใช้เจอ 17 ธ.ค. 69)
+  // ล้างของเก่าทิ้งแล้วบอก error แทน จะได้ไม่เข้าใจผิดว่าเป็นแผนของแท็บนี้
+  try {
+    if (currentPlanView === 'day') renderPlanDay();
+    else if (currentPlanView === 'week') renderPlanWeek();
+    else if (currentPlanView === 'month') renderPlanMonth();
+    planRenderErrorShow(null);
+  } catch (e) {
+    console.error('renderCurrentPlanView', e);
+    planRenderErrorShow(e);
+  }
   // KPI แถวบนของ Dashboard นับจาก planTasks — ทุกจุดที่แก้แผนงานเรียกฟังก์ชันนี้อยู่แล้ว
   // เกาะไว้ที่นี่จึงไม่ต้องไปเติมทีละจุด (บันทึก/ลบ/ลาก/แยกวัน ฯลฯ)
   renderDashboardKpi();
@@ -11183,7 +11191,24 @@ window.addEventListener('resize', syncPlanStickyHead);
   syncPlanStickyHead();
 })();
 
+function planRenderErrorShow(err) {
+  const panel = document.getElementById('plan-view-' + currentPlanView);
+  const old = document.getElementById('plan-render-error');
+  if (!err) { if (old) old.remove(); return; }
+  if (!panel) return;
+  if (currentPlanView === 'month') { const g = document.getElementById('plan-month-grid'); if (g) g.innerHTML = ''; }
+  else panel.querySelectorAll('tbody').forEach(tb => { tb.innerHTML = ''; });
+  const box = old || document.createElement('div');
+  box.id = 'plan-render-error';
+  box.style.cssText = 'margin:10px 0;padding:10px 14px;border-radius:8px;border:1px solid var(--red);background:var(--red-dim);color:var(--red);font-size:13px;font-weight:700;';
+  const sec = (PLAN_DAY_SECTIONS.find(x => x.key === activeWorkTypeTab()) || {}).label || activeWorkTypeTab();
+  box.textContent = 'แสดงแผนงานแท็บ ' + sec + ' ไม่สำเร็จ — ลองกดที่เลขเวอร์ชันเพื่อโหลดใหม่ ถ้ายังขึ้นอยู่ ส่งรูปนี้ให้ผู้ดูแล ('
+    + APP_BUILD + ' · ' + String((err && err.message) || err).slice(0, 200) + ')';
+  if (!old) panel.insertBefore(box, panel.firstChild);
+}
 function switchPlanView(mode) {
+  const oldErr = document.getElementById('plan-render-error');
+  if (oldErr) oldErr.remove();
   currentPlanView = mode;
   document.querySelectorAll('.plan-view-panel').forEach(p => p.style.display = 'none');
   document.getElementById('plan-view-' + mode).style.display = '';
