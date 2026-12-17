@@ -388,6 +388,14 @@ thead th{
 }
 tbody tr{border-bottom:1px solid var(--border-light);transition:background .1s;}
 tbody tr:hover{background:var(--bg-hover);}
+/* สีแถวชิ้นงานตามสถานะ (หน้างานประจำวัน/วางแผน) — ใส่ที่ td เพื่อไม่ให้สีตอนแตะ/ชี้ทับจนแยกไม่ออก */
+tr.daily-st-pending > td{background:#fff;}
+tr.daily-st-done > td{background:#e3f3ea;}
+tr.daily-st-done > td:first-child{box-shadow:inset 4px 0 0 var(--green);}
+tr.daily-st-in_progress > td{background:#e2eefa;}
+tr.daily-st-in_progress > td:first-child{box-shadow:inset 4px 0 0 var(--accent);}
+tr.daily-st-paused > td{background:#fbf1de;}
+tr.daily-st-paused > td:first-child{box-shadow:inset 4px 0 0 var(--amber);}
 tbody td{padding:10px 14px;color:var(--text-1);font-variant-numeric:tabular-nums;}
 tbody td.muted{color:var(--text-2);}
 tbody tr.roll-row-selected{background:var(--accent-glow);box-shadow:inset 3px 0 0 var(--accent);}
@@ -2617,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.13';
+const APP_BUILD = '2026-12-17.14';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -12049,7 +12057,9 @@ function renderPlanDayTaskDetailRow(t, colspan, interactive, lockReason, flat) {
       }
       const actualStartSuffix = (isFirstRow && !isBreak && pieceEntry.startTime) ? ` <span class="muted" style="font-size:11px;">(จริง ${escapeHtmlAttr(pieceEntry.startTime)})</span>` : '';
       const actualEndSuffix = (isLastRow && !isBreak && pieceEntry.endTime) ? ` <span class="muted" style="font-size:11px;">(จริง ${escapeHtmlAttr(pieceEntry.endTime)})</span>` : '';
-      return `<tr style="${groupBorder}${breakStyle}">
+      // สีแถวตามสถานะชิ้น (ผู้ใช้ขอ 17 ธ.ค. 69) — เสร็จ = เขียวอ่อน · ยังไม่เริ่ม = พื้นขาว · กำลังทำ = ฟ้า · พักงาน = เหลือง
+      const rowSt = isBreak ? '' : ' class="daily-st-' + (pieceEntry.status || 'pending') + '"';
+      return `<tr${rowSt} style="${groupBorder}${breakStyle}">
         <td class="muted" style="padding-left:36px;">${isFirstRow ? startNo + i + 1 : ''}</td>
         ${actionCell}
         ${rollCell}
