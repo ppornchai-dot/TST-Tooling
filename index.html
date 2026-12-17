@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.9';
+const APP_BUILD = '2026-12-17.10';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11529,6 +11529,72 @@ function togglePlanDayTaskDetail(taskId) {
 }
 
 // แกะ rollIds (ตำแหน่งลำดับใน getMatchingRollsForPlan) กลับเป็น Roll จริงแต่ละตัว แล้วคำนวณเวลาเริ่ม/จบแยกทีละชิ้นต่อเนื่องกัน
+// ─── แผนรายชิ้นเดินตามงานจริง (ผู้ใช้ขอ 17 ธ.ค. 69) ───────────────────────────────
+// เดิมเวลาแผนของแต่ละชิ้น = เวลาเริ่มของใบ + นาทีสะสมตามลำดับ — ช่างทำสลับลำดับ/ช้ากว่า/เร็วกว่าแผน
+// ชิ้นที่ยังไม่เริ่มก็ยังค้างเวลาเดิม (เคสจริง: ใบ 159 จบ 10:51 แต่ใบ 188 ยังขึ้นแผน 10:35)
+// ตอนนี้: ชิ้นที่กำลังทำ/พัก = เริ่มจริง + เวลามาตรฐาน · ชิ้นที่ยังไม่เริ่ม = ไล่ต่อจากชิ้นที่ทำจบ/จะจบล่าสุด
+//   ชิ้นที่จบแล้วคงช่วงแผนเดิมไว้ (เวลาทำจริงแสดงแยกอยู่แล้ว) · ใบที่ยังไม่มีชิ้นไหนเริ่ม = แผนเดิมทุกชิ้น
+function planHHMMOfMs(ms) { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function planRangeEndMs(r) {
+  const m = r && /^(\d{1,2}):(\d{2})/.exec(r.endTime || '');
+  if (!m || !r.endDate) return 0;
+  const d = parseISODate(r.endDate); d.setHours(+m[1], +m[2], 0, 0);
+  return d.getTime();
+}
+function planPieceScheduleFollowActual(t, idxs, mins, schedule) {
+  if (!t || !t.id || !idxs || !idxs.length || !schedule || !schedule.length) return schedule;
+  const d = taskDisplayDate(t.__origin || t);
+  const id = (t.__origin || t).id;
+  const ents = idxs.map(i => pieceEntryFor(d, id, i) || {});
+  if (!ents.some(e => e.status === 'done' || e.status === 'in_progress' || e.status === 'paused')) return schedule;
+  const caps = t.otCapMinutesByShift || {};
+  const out = schedule.slice();
+  let cursor = 0;
+  ents.forEach((e, k) => {
+    if (e.status === 'done') { if (e.doneAtMs > 0) cursor = Math.max(cursor, e.doneAtMs); return; }
+    if (e.status !== 'in_progress' && e.status !== 'paused') return;
+    if (e.startAtMs > 0) {
+      const s0 = new Date(Math.floor(e.startAtMs / 60000) * 60000);
+      const r = computePlanPieceSchedule(toISODate(s0), planHHMMOfMs(s0.getTime()), [mins[k] || 0], t.shift, caps)[0];
+      if (r) out[k] = r;
+    }
+    cursor = Math.max(cursor, planRangeEndMs(out[k]));
+  });
+  if (!cursor) return out;
+  const pend = [];
+  ents.forEach((e, k) => { if (e.status !== 'done' && e.status !== 'in_progress' && e.status !== 'paused') pend.push(k); });
+  if (!pend.length) return out;
+  // ปัดลงเป็นนาที = ตรงกับเวลา "จบ HH:MM" ที่แสดงบนหน้าจอ
+  const c = new Date(Math.floor(cursor / 60000) * 60000);
+  const rs = computePlanPieceSchedule(toISODate(c), planHHMMOfMs(c.getTime()), pend.map(k => mins[k] || 0), t.shift, caps);
+  pend.forEach((k, j) => { if (rs[j]) out[k] = rs[j]; });
+  return out;
+}
+// เวลาจบ "ตามงานจริง" ของใบที่ลงมือไปแล้ว — จบครบ = เวลาจบจริงชิ้นสุดท้าย · ยังไม่ครบ = ชิ้นที่เหลือไล่ต่อจากของจริง
+// ไม่มีชิ้นไหนเริ่ม = null (ใช้เวลาจบตามแผนตามเดิม)
+function planTaskLiveEnd(t) {
+  if (!t || !t.startTime || t.startTime === '—' || !t.totalTime) return null;
+  const d = taskDisplayDate(t);
+  const ids = t.rollIds || [];
+  const ents = ids.map(i => pieceEntryFor(d, t.id, i) || {});
+  if (!ents.some(e => e.status === 'done' || e.status === 'in_progress' || e.status === 'paused')) return null;
+  let max = 0;
+  if (ents.every(e => e.status === 'done')) {
+    for (const e of ents) { if (!(e.doneAtMs > 0)) return null; max = Math.max(max, e.doneAtMs); }
+  } else {
+    let bd = [];
+    try { bd = planTaskPieceBreakdown(t); } catch (e) { return null; }
+    if (!bd.length) return null;
+    bd.forEach(p => {
+      const e = pieceEntryFor(d, t.id, p.idx) || {};
+      const v = e.status === 'done' ? (e.doneAtMs > 0 ? e.doneAtMs : planRangeEndMs(p.range)) : planRangeEndMs(p.range);
+      if (v > max) max = v;
+    });
+  }
+  if (!max) return null;
+  const a = new Date(Math.floor(max / 60000) * 60000);
+  return { date: toISODate(a), time: planHHMMOfMs(a.getTime()) };
+}
 function planTaskPieceBreakdown(t) {
   // งานอื่นๆ ไม่มี Roll ในทะเบียนให้จับคู่ — สร้างรายชิ้นจาก rollIds + เวลาต่อชิ้นที่กรอกไว้
   // ถ้าไม่ทำ ตัวกรอง .filter(p => p.roll) ด้านล่างจะทิ้งทุกชิ้น แล้วช่างจะไม่มีปุ่มเริ่ม/จบงานให้กด
@@ -11539,8 +11605,10 @@ function planTaskPieceBreakdown(t) {
       const ov = t.rollMinutesOverride && t.rollMinutesOverride[idx];
       return ov != null ? ov : Math.round((t.totalTime || 0) / ids.length);
     });
-    const sched = computePlanPieceSchedule(t.date, t.startTime, mins, t.shift, t.otCapMinutesByShift || {});
+    const sched = planPieceScheduleFollowActual(t, ids, mins,
+      computePlanPieceSchedule(t.date, t.startTime, mins, t.shift, t.otCapMinutesByShift || {}));
     return ids.map((idx, i) => ({
+      idx,
       roll: { id: '—', name: (t.rollName || t.rollSet || 'งาน') + (ids.length > 1 ? ' — รายการที่ ' + (i + 1) : '') },
       minutes: mins[i], range: sched[i] || {}, continued: false, fullMinutes: mins[i],
     }));
@@ -11555,7 +11623,8 @@ function planTaskPieceBreakdown(t) {
     const override = t.rollMinutesOverride && t.rollMinutesOverride[p.idx];
     return override != null ? override : (parseFloat(p.roll[field]) || 0);
   });
-  const schedule = computePlanPieceSchedule(t.date, t.startTime, pieceMinutesList, t.shift, t.otCapMinutesByShift || {});
+  const schedule = planPieceScheduleFollowActual(t, pairs.map(p => p.idx), pieceMinutesList,
+    computePlanPieceSchedule(t.date, t.startTime, pieceMinutesList, t.shift, t.otCapMinutesByShift || {}));
   // "(ต่อ)" = ชิ้นนี้ถูกแบ่งไปทำต่อในงานอื่นจริง — ต้องเป็นงานที่ "ผูกกันจริง" เท่านั้น คือ
   //   • งานที่ถูกตัดจากงานเดียวกันตอนวางแผน (splitGroupId เดียวกัน) หรือ
   //   • งานที่ยกส่วนที่ทำไม่ทันมาจากอีกงานหนึ่ง (carriedFrom)
@@ -11574,7 +11643,7 @@ function planTaskPieceBreakdown(t) {
   return pairs.map((p, i) => {
     const elsewhere = otherMinutesFor(p.idx);
     return {
-      roll: p.roll, minutes: pieceMinutesList[i], range: schedule[i] || {},
+      idx: p.idx, roll: p.roll, minutes: pieceMinutesList[i], range: schedule[i] || {},
       continued: elsewhere > 0,
       // ตัวหารของ "1 ชิ้น" = เวลาที่วางแผนไว้ทั้งหมดของชิ้นนี้ (งานนี้ + งานอื่นที่แบ่งไป)
       // สัดส่วนของทุกแถวของชิ้นเดียวกันจึงรวมได้ 1 ชิ้นพอดีเสมอ
@@ -15438,6 +15507,11 @@ function planGapCloseTarget(t, targetDate, targetTime) {
   if (k < dailyTodayIso() + ' ' + nowHHMM()) return null;
   return k < t.date + ' ' + t.startTime ? adv : null;
 }
+function planFollowActualTarget(t, targetDate, targetTime) {
+  const adv = advanceToShiftWindow(planScheduleShiftFor(t.workType, t.shift), targetDate, targetTime, t.otCapMinutesByShift || {}, t.workType);
+  if (!adv || !adv.date || !adv.time) return null;
+  return adv.date + ' ' + adv.time < t.date + ' ' + t.startTime ? adv : null;
+}
 function autoFixPlanSequencing() {
   const workTypes = Object.keys(PLAN_WORKTYPE_META);
   let anyChanged = false;
@@ -15505,7 +15579,9 @@ function autoFixPlanSequencing() {
         const schedPrev = planScheduleShiftFor(prev.workType, prev.shift);
         // งานก่อนหน้าที่ทำจบครบแล้ว "ก่อนเวลาตามแผน" — ช่วงเวลาที่เหลือของมันว่างจริงแล้ว ใช้เวลาจบจริงเป็นจุดต่อ
         // (ผู้ใช้ขอ 15 ธ.ค. 69: งานวันนี้ทำครบแล้วดึงงานถัดไปมาเริ่มตอนนี้ — ถ้ายึดเวลาจบตามแผน งานที่ดึงมาจะถูกดันกลับ)
-        const prevEnd = planTaskDoneEarlyEnd(prev) || { date: prev.endDate, time: prev.endTime };
+        // ผู้ใช้ขอ 17 ธ.ค. 69: ใบที่ลงมือแล้วใช้ "เวลาจบตามงานจริง" เป็นจุดต่อ (จบช้า → ใบถัดไปถูกดันตาม)
+        const liveEnd = planTaskLiveEnd(prev);
+        const prevEnd = liveEnd || planTaskDoneEarlyEnd(prev) || { date: prev.endDate, time: prev.endTime };
         const target = nextValidPlanContinuePoint(schedPrev, prevEnd.date, prevEnd.time, prev.otCapMinutesByShift, prev.workType);
         let targetDate = target.date, targetTime = target.time;
         // เทียบเป็น "ทับซ้อนจริงไหม" ไม่ใช่แค่ "ต่างจากจุดต่อเนื่องพอดีไหม" — เริ่มพอดี (เท่ากับ) หรือเริ่มทีหลัง (มีช่องว่างที่ตั้งใจเว้นไว้) ถือว่าไม่ทับซ้อน ปล่อยผ่านไม่แก้ให้
@@ -15513,7 +15589,12 @@ function autoFixPlanSequencing() {
         const targetKey = targetDate + ' ' + targetTime;
         if (curKey === targetKey) continue;
         if (curKey > targetKey) {
-          const g = planGapCloseTarget(cur, targetDate, targetTime);
+          // ใบถัดไปที่วางต่อจากเวลาจบตามแผนพอดี (ไม่ใช่ช่องว่างที่ตั้งใจเว้น) แล้วใบก่อนหน้าทำจบเร็วกว่าแผน
+          // → ดึงมาต่อเวลาจบจริงเลย (งานขัด Roll มีตัวปิดช่องว่าง/ดึงงานมาตอนนี้ของตัวเองอยู่แล้ว)
+          const planned = nextValidPlanContinuePoint(schedPrev, prev.endDate || prev.date, prev.endTime, prev.otCapMinutesByShift, prev.workType);
+          const follow = liveEnd && !PLAN_GAP_CLOSE_TYPES.includes(cur.workType)
+            && curKey === planned.date + ' ' + planned.time && planTaskProgressState(cur) === 'wait';
+          const g = follow ? planFollowActualTarget(cur, targetDate, targetTime) : planGapCloseTarget(cur, targetDate, targetTime);
           if (!g) continue;
           targetDate = g.date; targetTime = g.time;
         }
@@ -26576,6 +26657,7 @@ async function finishDailyPiece(taskId, rollIdx, workerId, fromTaskRow) {
     // ให้แผนเดินตามงานจริง — ตรึงเวลาเริ่มของใบนี้ไว้กับเวลาที่ช่างลงมือจริง
     // ชิ้นที่ยังไม่ได้ทำในใบเดียวกันจึงไล่ต่อจากชิ้นที่เพิ่งจบ แล้วไล่เวลาใบถัดๆ ไปให้ใหม่ทั้งแถว
     if (!allDone) reanchorPlanTaskToActual(taskId);
+    autoFixPlanSequencing();   // ใบถัดไปต่อเวลาจากเวลาจบจริง (ผู้ใช้ขอ 17 ธ.ค. 69)
     persistState();
     renderDailyTasks();
     // OD ในทะเบียนเปลี่ยน → หน้าทะเบียน/อายุ Roll/การ์ดน้ำหนักต้องอัปเดตตาม
