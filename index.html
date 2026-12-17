@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.7';
+const APP_BUILD = '2026-12-17.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -22401,7 +22401,7 @@ function renderRollTable(page) {
     const colorDot = colorInfo ? `<span title="${colorInfo.label}" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${colorInfo.dot};margin-right:6px;"></span>` : '';
     const selected = r === selectedRollRow;
     return `<tr class="${selected ? 'roll-row-selected' : ''}" style="cursor:pointer;" onclick="selectRollRow(${realIdx}, event)" title="คลิกเพื่อเลือกแถวนี้เป็นจุดแทรกแถวใหม่">
-      <td class="muted">${r.id}</td>
+      <td><strong>${escapeHtmlAttr(r.id)}</strong></td>
       <td><strong>${colorDot}${r.name}</strong></td>
       <td class="muted">${rollStdDiameter(r)}</td>
       <td>${rollCurrentOdHtml(r)}</td>
