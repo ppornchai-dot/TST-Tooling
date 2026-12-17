@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.5';
+const APP_BUILD = '2026-12-17.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11941,7 +11941,14 @@ function renderPlanDayTaskDetailRow(t, colspan, interactive, lockReason, flat) {
           : st === 'done' ? '<span class="chip chip-green">✓ เสร็จ</span>'
           : st === 'in_progress' ? '<span class="chip chip-blue">กำลังทำ</span>'
           : st === 'paused' ? '<span class="chip chip-amber">⏸ พักงาน</span>' : '';
-        actionCell = `<td>${chip}</td>`;
+        // แก้ไข/ลบรายชิ้น (ผู้ใช้ขอ 17 ธ.ค. 69) — เฉพาะชิ้นที่ยังไม่เริ่ม · ชิ้นที่เริ่ม/เสร็จแล้วเป็นบันทึกจริง ไม่ให้แก้
+        const pieceBtns = isFirstRow && !isBreak && st === 'pending' && canEditPlan() && !planDeleteMode && !(t.__origin || t).otherWork
+          ? `<span style="display:inline-flex;gap:4px;" onclick="event.stopPropagation();">
+              <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px;" title="แก้เวลาของชิ้นนี้ (นาที)"
+                onclick="${jsCallAttr('editPlanPiece', t.id, String(rollIdx))}">แก้ไข</button>
+              <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px;color:var(--red);" title="เอาชิ้นนี้ออกจากงาน"
+                onclick="${jsCallAttr('removePlanPiece', t.id, String(rollIdx))}">ลบ</button></span>` : '';
+        actionCell = `<td${isBreak ? ` style="${breakStyle}"` : ''}>${chip}${pieceBtns}</td>`;
       }
       const actualStartSuffix = (isFirstRow && !isBreak && pieceEntry.startTime) ? ` <span class="muted" style="font-size:11px;">(จริง ${escapeHtmlAttr(pieceEntry.startTime)})</span>` : '';
       const actualEndSuffix = (isLastRow && !isBreak && pieceEntry.endTime) ? ` <span class="muted" style="font-size:11px;">(จริง ${escapeHtmlAttr(pieceEntry.endTime)})</span>` : '';
@@ -16250,6 +16257,64 @@ function openPlanTaskModal(mode, taskId, presetDate, presetShift) {
 
 // คืน true เมื่อลบจริง / false เมื่อกดยกเลิกหรือไม่มีสิทธิ์ — ปุ่มลบในฟอร์มแก้ไขงานใช้ค่านี้
 // ตัดสินว่าจะปิดฟอร์มดีไหม (กดยกเลิกใน confirm แล้วฟอร์มต้องยังอยู่)
+// ─── แก้ไข/ลบรายชิ้นในหน้าวางแผน (ผู้ใช้ขอ 17 ธ.ค. 69) ───────────────────────────────────────
+// ตั้งชิ้นของงานใหม่ แล้วคิดชื่อ/จำนวน/เวลารวม/เวลาจบใหม่ (แบบเดียวกับตอนแยกงานใบเลื่อยตามเครื่องลับ)
+function planTaskSetPieces(t, ids) {
+  const scoped = getMatchingRollsForPlan(t.rollSet, t.rollColor);
+  const ov = {};
+  ids.forEach(i => { if (t.rollMinutesOverride && t.rollMinutesOverride[i] != null) ov[i] = t.rollMinutesOverride[i]; });
+  const total = ids.reduce((n, i) => n + (pieceMinutesOfTask(t, i, scoped) || 0), 0);
+  t.rollIds = ids.slice();
+  t.rollId = ids.length + ' Roll';
+  t.rollName = ids.map(i => (scoped[i] || {}).name).filter(Boolean).join(', ') || t.rollName;
+  t.rollMinutesOverride = Object.keys(ov).length ? ov : undefined;
+  t.totalTime = total;
+  const c = computePlanEnd(t.date, t.startTime, t.totalTime, planTaskSchedShift(t), t.otCapMinutesByShift || {});
+  t.endTime = c.time || t.endTime; t.endDate = c.date || t.date;
+  t.otMinutes = c.otMinutes || 0; t.otMinutesByShift = c.otMinutesByShift || {};
+}
+function planPieceEditable(taskId, rollIdx) {
+  if (!canEditPlan()) return null;
+  const t = planTasks.find(x => x.id === taskId);
+  const idx = Number(rollIdx);
+  if (!t || t.otherWork || !(t.rollIds || []).map(Number).includes(idx)) return null;
+  const st = pieceEntryFor(taskDisplayDate(t), t.id, idx).status;
+  if (st && st !== 'pending') { alert('ชิ้นนี้เริ่มหรือทำเสร็จไปแล้ว — แก้ไข/ลบไม่ได้'); return null; }
+  const r = getMatchingRollsForPlan(t.rollSet, t.rollColor)[idx] || {};
+  return { t, idx, name: String(r.name || r.id || ('ชิ้นที่ ' + (idx + 1))) };
+}
+function editPlanPiece(taskId, rollIdx) {
+  const x = planPieceEditable(taskId, rollIdx);
+  if (!x) return;
+  const scoped = getMatchingRollsForPlan(x.t.rollSet, x.t.rollColor);
+  const cur = pieceMinutesOfTask(x.t, x.idx, scoped) || 0;
+  const v = prompt('เวลาทำงานของ ' + x.name + ' (นาที):', String(cur));
+  if (v === null) return;
+  const n = parseFloat(String(v).replace(',', '.'));
+  if (!isFinite(n) || n <= 0) { alert('กรุณาใส่จำนวนนาทีมากกว่า 0'); return; }
+  if (n === cur) return;
+  const ids = x.t.rollIds.map(Number);
+  const pos = ids.indexOf(x.idx);
+  x.t.rollMinutesOverride = { ...(x.t.rollMinutesOverride || {}), [x.t.rollIds[pos]]: n };
+  planTaskSetPieces(x.t, x.t.rollIds);
+  autoFixPlanSequencing();
+  mergeAdjacentPlanTasks();
+  persistState();
+  renderCurrentPlanView();
+}
+function removePlanPiece(taskId, rollIdx) {
+  const x = planPieceEditable(taskId, rollIdx);
+  if (!x) return;
+  const rest = x.t.rollIds.filter(i => Number(i) !== x.idx);
+  if (!confirm(rest.length ? 'เอา ' + x.name + ' ออกจากงานนี้?'
+    : x.name + ' เป็นชิ้นสุดท้ายของงานนี้ — ลบทั้งงานออกจากแผน?')) return;
+  if (rest.length) planTaskSetPieces(x.t, rest);
+  else planTasks = planTasks.filter(t => t.id !== x.t.id);
+  autoFixPlanSequencing();
+  mergeAdjacentPlanTasks();
+  persistState();
+  renderCurrentPlanView();
+}
 function deletePlanTask(taskId) {
   if (!canEditPlan()) return false;
   const t = planTasks.find(x => x.id === taskId);
