@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.6';
+const APP_BUILD = '2026-12-17.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -27254,7 +27254,7 @@ function renderDailyTasks() {
     const actual = getDailyActualTimes(item.key);
     const startTimeDisplay = escapeHtmlAttr(item.startTime) + (actual.startTime ? ` <span class="muted" style="font-size:11px;">(จริง ${escapeHtmlAttr(actual.startTime)})</span>` : '');
     const endTimeDisplay = item.endTimeHtml + (actual.endTime ? ` <span class="muted" style="font-size:11px;">(จริง ${escapeHtmlAttr(actual.endTime)})</span>` : '');
-    let actions;
+    let actions, insertEditHtml = '';
     if (item.editable) {
       // งานแทรกกดเริ่ม/จบงานได้เหมือนงานตามแผน — สถานะกับเวลาจริงเก็บที่เดียวกัน
       // (startDailyTask/finishDailyTask ยึด id ของงาน ไม่ได้ผูกกับงานตามแผนเท่านั้น)
@@ -27269,7 +27269,9 @@ function renderDailyTasks() {
             ? `<span class="chip chip-amber" title="${escapeHtmlAttr(actual.pauseReason ? 'เหตุผล: ' + actual.pauseReason + (actual.pausedAt ? ' (พักเมื่อ ' + actual.pausedAt + ')' : '') : 'พักงานอยู่')}">⏸ ${DL().paused}</span> `
               + `<button class="btn btn-ghost btn-sm daily-act daily-act-resume" style="color:var(--purple);" ${blockReason ? `disabled title="${blockReason} — ทำต่อไม่ได้"` : ''} onclick="resumeDailyTask('${item.key}','${item.workerId || ''}')">▶ ${DL().resume}</button>`
             : ''));
-      actions = `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">${actBtn}<button class="btn btn-ghost btn-sm" onclick="openDailyChecklistModal('edit','${item.key}')">แก้ไข</button><button class="btn btn-ghost btn-sm" style="color:var(--red);" onclick="deleteDailyChecklistTask('${item.key}')">ลบ</button></div>`;
+      // งานแทรก: สถานะ (+ปุ่มเริ่ม/จบ/พัก) อยู่ช่องจัดการด้านหน้า · แก้ไข/ลบ ย้ายไปช่องท้ายแถวแทนสถานะ (ผู้ใช้ขอ 17 ธ.ค. 69)
+      actions = `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">${status === 'paused' ? '' : `<span class="chip ${meta.chip}">${meta.label}</span>`}${actBtn}</div>`;
+      insertEditHtml = `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;"><button class="btn btn-ghost btn-sm" onclick="openDailyChecklistModal('edit','${item.key}')">แก้ไข</button><button class="btn btn-ghost btn-sm" style="color:var(--red);" onclick="deleteDailyChecklistTask('${item.key}')">ลบ</button></div>`;
     } else if (item.expandable) {
       // งานที่มีหลาย Roll ให้กดเริ่ม/จบงานแยกทีละชิ้นในตารางย่อยด้านล่างแทน ไม่มีปุ่มรวมตรงนี้
       actions = '';
@@ -27340,7 +27342,7 @@ function renderDailyTasks() {
       <td class="muted" style="text-align:right;">${escapeHtmlAttr(item.duration)}</td>
       <td class="muted">${startTimeDisplay}</td>
       <td class="muted">${endTimeDisplay}</td>
-      <td><span class="chip ${meta.chip}">${meta.label}</span></td>
+      <td${insertEditHtml ? ' onclick="event.stopPropagation();"' : ''}>${insertEditHtml || `<span class="chip ${meta.chip}">${meta.label}</span>`}</td>
     </tr>`;
     return row + (expanded ? renderPlanDayTaskDetailRow(item.raw, 12, true, blockReason) : '');
   };
