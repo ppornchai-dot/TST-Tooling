@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.12';
+const APP_BUILD = '2026-12-17.13';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7866,7 +7866,10 @@ function sawGrindPlanInfo() {
   // ถ้าใบเดียวกันไปจบในใบงานอื่นตั้งแต่วันนั้นแล้ว ถือว่าลับเสร็จแล้ว ไม่นับ
   started.forEach(x => {
     const d = done.get(x.k);
-    if (d && d >= x.dt) return;
+    // ใบเดียวกันลับได้หลายรอบในวันเดียว — ถ้ารู้เวลาจริง เทียบเวลา (จบรอบก่อน แล้วเริ่มรอบใหม่ = กำลังลับ)
+    const dm = doneMs.get(x.k) || 0, sm = Number((x.entry || {}).startAtMs) || 0;
+    if (dm && sm) { if (dm >= sm) return; }
+    else if (d && d >= x.dt) return;
     const prev = working.get(x.k);
     if (!prev || x.dt > prev.dt) working.set(x.k, x);
   });
@@ -15761,6 +15764,7 @@ function tidyPlanAfterStateLoad(fromCloud) {
   // การเติมงานอัตโนมัติยังทำงานตอนที่ผู้ใช้แก้ OT/เวลาเลิกงานเองอยู่ (maybePullWorkIntoFreeTail)
   if (mergeAdjacentPlanTasks()) changed = true;
   if (syncPieceStatusAcrossChains()) changed = true;
+  if (sawUndoCopiedPieceStatus()) changed = true;
   // ทะเบียน Roll SQ: เติมหน้าฟิล์ม/ความหนาที่ว่างจากชุดพี่น้องในสีเดียวกัน
   // (ฮุกนี้เป็นตัวจัดระเบียบข้อมูลหลังโหลดของทั้งแอป ไม่ใช่เฉพาะแผนงาน)
   if (syncSqColorGroupSpecs()) changed = true;
@@ -15800,6 +15804,8 @@ function mergeAdjacentPlanTasks() {
         // ห้าม concat ตรงๆ เพราะจะเห็น Roll ตัวนั้นซ้ำสองชิ้นในงานเดียว ต้องรวมนาทีของมันเข้าด้วยกันเป็นชิ้นเดียวแทน
         const prevIds = prev.rollIds || [];
         const curIds = cur.rollIds || [];
+        // ใบเลื่อยรหัสเดียวกันในสองงาน = ลับคนละรอบ ห้ามรวมเป็นชิ้นเดียว
+        if (prev.workType === 'saw' && curIds.some(i => prevIds.includes(i))) continue;
         const combinedRollIds = prevIds.concat(curIds.filter(idx => !prevIds.includes(idx)));
         const scoped = getMatchingRollsForPlan(prev.rollSet, prev.rollColor);
         const rolls = combinedRollIds.map(idx => scoped[idx]).filter(Boolean);
@@ -25696,7 +25702,9 @@ function pieceChainIdsFor(taskId, rollIdx) {
   // (เจอจริง: TH3-T ถูกตัดอยู่ 2 ใบ กดจบไปแล้วใบหนึ่ง อีกใบยังขึ้นปุ่ม "เริ่มงาน" อยู่)
   // คนละวันทำงานไม่รวม — วันนั้นต้องมีปุ่มของตัวเอง ไม่งั้นช่างกดอะไรไม่ได้เลย
   const day = taskDisplayDate(task);
-  planTasks.forEach(o => {
+  // ใบเลื่อยไม่ใช้กติกานี้ (ผู้ใช้ขอ 17 ธ.ค. 69) — ใบเดียวกันถูกลับได้หลายรอบในวันเดียว (ลับเช้า ใส่เครื่อง ถอดบ่าย ลับใหม่)
+  //   เจอจริง: 191 ลับ 08:15–08:57 แล้วถอดอีกรอบ 16:15 งานลับรอบใหม่ 16:31 ถูกคัดลอกสถานะ "เสร็จ" ของรอบเช้าไปด้วย
+  if (task.workType !== 'saw') planTasks.forEach(o => {
     if (o.workType !== task.workType || o.rollSet !== task.rollSet) return;
     if ((o.rollColor || '') !== (task.rollColor || '')) return;
     if (!(o.rollIds || []).includes(idx)) return;
@@ -25715,6 +25723,7 @@ function syncPieceStatusAcrossChains() {
   const groups = new Map();
   planTasks.forEach(t => {
     if (!(t.rollIds || []).length) return;
+    if (t.workType === 'saw') return;   // ใบเลื่อยรหัสเดียวกันวันเดียวกัน = คนละรอบลับ (ดู pieceChainIdsFor)
     const day = taskDisplayDate(t);
     (t.rollIds || []).forEach(idx => {
       const k = [t.workType, t.rollSet, t.rollColor, idx, day].join('|');
@@ -25763,6 +25772,35 @@ function syncPieceStatusAcrossChains() {
   return changed;
 }
 
+// ล้างสถานะที่ถูกคัดลอกผิดไปงานลับคมรอบใหม่ของใบเดียวกัน (ก่อนแก้ 17 ธ.ค. 69)
+//   จับเฉพาะที่ชัดเจน: บันทึกเหมือนของงานอื่นทุกตัว (เวลาเริ่ม/จบจริงตรงกันถึงมิลลิวินาที)
+//   และงานนี้วางแผนเริ่มหลังเวลาที่กดจบนั้น = เป็นรอบลับใหม่ ไม่ใช่ส่วนต่อของรอบเดิม
+function sawUndoCopiedPieceStatus() {
+  let changed = false;
+  const saws = (planTasks || []).filter(t => t && t.workType === 'saw' && !t.otherWork);
+  saws.forEach(t => {
+    const d = dailyStatusDateFor(t.id);
+    const mine = (dailyPieceStatus[d] || {})[t.id];
+    if (!mine) return;
+    const startMs = Date.parse(taskDisplayDate(t) + 'T' + String(t.startTime || '').slice(0, 5) + ':00');
+    if (!isFinite(startMs)) return;
+    (t.rollIds || []).forEach(idx => {
+      const e = mine[idx];
+      if (!e || !(e.doneAtMs > 0) || !(e.startAtMs > 0) || e.doneAtMs >= startMs) return;
+      const twin = saws.some(o => o.id !== t.id && (o.rollIds || []).includes(idx) && (() => {
+        const oe = ((dailyPieceStatus[dailyStatusDateFor(o.id)] || {})[o.id] || {})[idx];
+        return oe && oe.doneAtMs === e.doneAtMs && oe.startAtMs === e.startAtMs;
+      })());
+      if (!twin) return;
+      delete mine[idx];
+      const map = dailyStatusByDate[d] || {};
+      if (map[t.id] === 'done') delete map[t.id];
+      changed = true;
+    });
+  });
+  if (changed) sawGrindPlanMemo = null;
+  return changed;
+}
 // ใบที่ "ถือปุ่มเริ่ม/จบ" ของชิ้นนี้ — ชิ้นเดียวกันที่อยู่หลายใบต้องมีปุ่มชุดเดียว
 // ยึดใบที่มีบันทึกสถานะของชิ้นนี้อยู่แล้วก่อน (ปุ่มจะได้อยู่ที่เดียวกับประวัติที่กดไว้)
 // ถ้ายังไม่มีใครกด ใช้ใบที่มาก่อนสุดตามเวลา
