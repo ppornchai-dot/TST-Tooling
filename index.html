@@ -2617,7 +2617,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.2';
+const APP_BUILD = '2026-12-17.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -27091,8 +27091,10 @@ function renderDailyTasks() {
   // ป้าย OT ของวันที่กำลังดู (ผู้ใช้ขอ 15 ธ.ค. 69) — ช่างเห็นเฉพาะประเภทงานของตัวเอง · Admin เห็นทุกประเภทที่ตั้ง OT ไว้
   const otLabel = document.getElementById('daily-daterange-ot');
   if (otLabel) {
-    const forced = forcedWorkTypeForRole();
-    const types = forced ? [forced] : Object.keys(PLAN_WORKTYPE_META);
+    // หน้างานประจำวันแยกแท็บตามประเภทงานแล้ว — แสดงเฉพาะ OT ของแท็บที่เปิดอยู่ (ผู้ใช้ขอ 17 ธ.ค. 69)
+    // ช่างที่ล็อกประเภทงาน = แท็บของตัวเองอยู่แล้ว (activeWorkTypeTab คืนประเภทของบทบาท)
+    const forced = true;
+    const types = [activeWorkTypeTab()];
     const parts = [], tips = [];
     types.forEach(wt => planDayEndShiftsFor(wt).forEach(k => {
       const end = planDayEndFor(dailyViewDate, wt, k);
