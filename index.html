@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-18.5';
+const APP_BUILD = '2026-12-18.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -15798,6 +15798,7 @@ function tidyPlanAfterStateLoad(fromCloud) {
   if (syncPieceStatusAcrossChains()) changed = true;
   if (sawUndoCopiedPieceStatus()) changed = true;
   if (sawMergeSplitBlades()) { changed = true; autoFixPlanSequencing(); }
+  try { if (rollAutoDressReset()) changed = true; } catch (e) { /* ข้าม */ }
   // ทะเบียน Roll SQ: เติมหน้าฟิล์ม/ความหนาที่ว่างจากชุดพี่น้องในสีเดียวกัน
   // (ฮุกนี้เป็นตัวจัดระเบียบข้อมูลหลังโหลดของทั้งแอป ไม่ใช่เฉพาะแผนงาน)
   if (syncSqColorGroupSpecs()) changed = true;
@@ -21521,6 +21522,61 @@ function confirmDressReset() {
   renderRollLife();
 }
 
+// ─── รีน้ำหนักอัตโนมัติเมื่อแต่ง CNC ครบชุด (ผู้ใช้ขอ 18 ธ.ค. 69) ─────────────────────────────
+// ชุด Roll (ชุด + สี) ที่งานแต่ง CNC ทุกงานทำเสร็จหมดแล้ว (ไม่มีงานแต่งค้าง/รอทำ) = แต่งรอบนี้ครบแล้ว
+//   → รีน้ำหนักให้ เริ่มนับตั้งแต่ "วันแรกของรอบแต่ง" (ชุดถูกถอดลงมาแต่งแล้ว ยอดหลังจากนั้นเป็นของชุดอื่น)
+//   แบบเดียวกับที่หัวหน้ากดเองมาตลอด (เช่น Sizing 75x38 แต่ง 27–30 พ.ย. → กดรีเริ่มนับ 27 พ.ย.)
+// รอบแต่ง = งานแต่ง CNC ของชุดนั้นที่ต่อเนื่องกัน (ห่างกันไม่เกิน 3 วัน) นับย้อนจากงานสุดท้าย
+// ไม่ทำซ้ำ/ไม่ทับคน: รีไว้แล้วตั้งแต่วันแรกของรอบ หรือมีคนกดรี/ยกเลิกการรีของชุดนั้นหลังแต่งเสร็จ = ข้าม
+// เฉพาะรอบที่แต่งเสร็จตั้งแต่ ROLL_AUTO_DRESS_RESET_FROM — ไม่ย้อนรีรอบเก่าๆ ทั้งหมดทีเดียว
+const ROLL_AUTO_DRESS_RESET_FROM = '2026-12-15';
+const ROLL_AUTO_DRESS_GAP_DAYS = 3;
+function rollAutoDressReset() {
+  const groups = new Map();
+  (planTasks || []).forEach(t => {
+    if (!t || t.workType !== 'cnc' || t.otherWork || !t.rollSet || isSqPlanSet(t.rollSet)) return;
+    const k = rollDressResetKey(t.rollSet, t.rollColor || NO_COLOR_KEY);
+    if (!groups.has(k)) groups.set(k, { set: t.rollSet, colorKey: t.rollColor || NO_COLOR_KEY, tasks: [] });
+    groups.get(k).tasks.push(t);
+  });
+  const made = [];
+  groups.forEach((g, key) => {
+    if (g.tasks.some(t => planTaskProgressState(t) !== 'done')) return;   // ยังแต่งไม่ครบ
+    const rows = g.tasks.map(t => {
+      const d = taskDisplayDate(t);
+      const ends = (t.rollIds || []).map(i => Number(pieceEntryFor(d, t.id, i).doneAtMs) || 0);
+      return { d, endMs: Math.max(0, ...ends) };
+    }).sort((a, b) => a.d.localeCompare(b.d));
+    const last = rows[rows.length - 1];
+    if (!last || last.d < ROLL_AUTO_DRESS_RESET_FROM) return;
+    let start = last.d;
+    for (let i = rows.length - 2; i >= 0; i--) {
+      if (rows[i].d < addDaysIso(start, -ROLL_AUTO_DRESS_GAP_DAYS)) break;
+      start = rows[i].d;
+    }
+    const cur = rollDressResetFor(g.set, g.colorKey);
+    if (cur && cur.from >= start) return;   // รีรอบนี้ไว้แล้ว
+    const doneMs = Math.max(...rows.map(r => r.endMs)) || Date.parse(last.d + 'T00:00:00');
+    // มีคนกดรี/ยกเลิกการรีชุดนี้หลังแต่งเสร็จแล้ว = คนตัดสินใจเองแล้ว ไม่ไปทับ
+    if ((rollDressResetLog || []).some(x => x.set === g.set && x.colorKey === g.colorKey && Date.parse(x.at) >= doneMs)) return;
+    const carryBefore = rollCarryTonRaw(g.set, g.colorKey);
+    let before;
+    try {
+      before = rollLifeFgByKeyDate ? (producedTonForRollSet(g.set, g.colorKey, rollLifeFgByKeyDate, rollLifeFgDates,
+        cur ? cur.from : null) || 0) + carryBefore : undefined;
+    } catch (e) { before = undefined; }
+    const at = new Date().toISOString(), by = 'ระบบ (แต่ง CNC ครบชุด)';
+    rollDressReset[key] = { from: start, at, by, auto: true, carryCleared: carryBefore || undefined };
+    delete rollCarryTon[key];
+    const colorLabel = rollColorLabelFor(g.set, g.colorKey) || g.colorKey;
+    rollDressResetLog.unshift({ set: g.set, colorKey: g.colorKey, colorLabel, from: start, at, by, auto: true,
+      tonBefore: before, carryCleared: carryBefore || undefined });
+    if (rollDressResetLog.length > 200) rollDressResetLog.length = 200;
+    made.push(g.set);
+  });
+  return made.length > 0;
+}
+
 function clearDressReset() {
   if (!dressResetTarget) return;
   if (!canEditPlan()) { alert('ไม่มีสิทธิ์รีน้ำหนัก'); return; }
@@ -26795,6 +26851,7 @@ async function finishDailyPiece(taskId, rollIdx, workerId, fromTaskRow) {
     // ชิ้นที่ยังไม่ได้ทำในใบเดียวกันจึงไล่ต่อจากชิ้นที่เพิ่งจบ แล้วไล่เวลาใบถัดๆ ไปให้ใหม่ทั้งแถว
     if (!allDone) reanchorPlanTaskToActual(taskId);
     autoFixPlanSequencing();   // ใบถัดไปต่อเวลาจากเวลาจบจริง (ผู้ใช้ขอ 17 ธ.ค. 69)
+    try { rollAutoDressReset(); } catch (e) { /* รีไม่ได้ไม่ให้กระทบการกดจบงาน */ }
     persistState();
     renderDailyTasks();
     // OD ในทะเบียนเปลี่ยน → หน้าทะเบียน/อายุ Roll/การ์ดน้ำหนักต้องอัปเดตตาม
