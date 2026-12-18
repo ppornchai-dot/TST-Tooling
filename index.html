@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-17.14';
+const APP_BUILD = '2026-12-18.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8535,7 +8535,8 @@ function planAutoTaskAtQueueEnd(workType, rollSet, rollIds, rolls, minutesList, 
   let caps = capsFor(date);
   const base = () => ({ date, shift: schedShift, startTime, otCapMinutesByShift: caps, rollIds: rollIds.slice() });
   // ตัดแบ่งวันไม่ได้ และวันนั้นไม่มีที่ว่าง / ทำไม่จบในวัน → ยกไปต่อท้ายคิววันทำงานถัดไปทั้งงาน (กฎเดียวกับฟอร์ม)
-  if (!splitPlanDataAcrossDays(base(), rolls, workType, listOv)) {
+  const probe = splitPlanDataAcrossDays(base(), rolls, workType, listOv);
+  if (!probe || sawSplitCutsBlade(workType, probe)) {
     const workStart = advanceToShiftWindow(schedShift, date, startTime, caps, workType);
     const cap = shiftDailyCapacityMin(shiftKey) + Math.max(0, caps[shiftKey === 'night' ? 'night' : 'morning'] || 0);
     const overflow = minutes <= cap && (p => p.date && p.date !== date)(computePlanEnd(date, startTime, minutes, schedShift, caps));
@@ -14925,6 +14926,14 @@ function taskDisplayDate(t) {
   return sessionOwningDate(t.date, t.startTime || '', taskSessionShiftKey(t), t.workType);
 }
 
+// ใบเลื่อยห้ามตัดใบเดียวคร่อมวัน (ผู้ใช้ขอ 18 ธ.ค. 69) — ใบที่ลับไม่จบก่อนเวลาเลิกงาน ยกไปวันทำงานถัดไปทั้งใบ
+//   เจอจริง: ใบ 118 ถอด 17 ธ.ค. 20:26 ถูกวาง 20:27–21:00 (33 นาที) + 18 ธ.ค. 08:00–08:07 (7 นาที)
+//   คืน true ถ้าผลตัดวัน (groups จาก splitPlanDataAcrossDays) มีใบเดียวกันอยู่มากกว่า 1 ส่วน
+function sawSplitCutsBlade(workType, groups) {
+  if (workType !== 'saw' || !groups || groups.length < 2) return false;
+  const seen = new Set();
+  return groups.some(g => (g.rollIds || []).some(i => { if (seen.has(i)) return true; seen.add(i); return false; }));
+}
 // pieceMinutesListOverride (ถ้ามี) ใช้แทนเวลาแต่ง/ขัด Roll เต็มจากทะเบียน Tooling — ใช้ตอนวางแผนต่อของชิ้นที่ทำค้างไว้บางส่วนแล้ว (เหลือน้อยกว่าเวลาเต็ม)
 function splitPlanDataAcrossDays(base, rolls, workType, pieceMinutesListOverride) {
   const field = PLAN_WORKTYPE_META[workType].field;
@@ -15775,6 +15784,7 @@ function tidyPlanAfterStateLoad(fromCloud) {
   if (mergeAdjacentPlanTasks()) changed = true;
   if (syncPieceStatusAcrossChains()) changed = true;
   if (sawUndoCopiedPieceStatus()) changed = true;
+  if (sawMergeSplitBlades()) { changed = true; autoFixPlanSequencing(); }
   // ทะเบียน Roll SQ: เติมหน้าฟิล์ม/ความหนาที่ว่างจากชุดพี่น้องในสีเดียวกัน
   // (ฮุกนี้เป็นตัวจัดระเบียบข้อมูลหลังโหลดของทั้งแอป ไม่ใช่เฉพาะแผนงาน)
   if (syncSqColorGroupSpecs()) changed = true;
@@ -16253,9 +16263,10 @@ function openPlanTaskModal(mode, taskId, presetDate, presetShift) {
     // เดิมงานที่ "ทำจบได้ในวันเดียว" แต่เวลาที่เหลือไม่พอ จะถูกยกไปวันถัดไปทั้งก้อนทันที
     // ทำให้เวลา OT ที่เพิ่งใส่ไว้ (เช่นถึง 23:00) ไม่ถูกใช้เลย — ตอนนี้ยกทั้งก้อนเฉพาะตอนที่ตัดไม่ได้จริงๆ
     // (งานอื่นๆ ไม่มี Roll ในทะเบียนให้ตัดตามชิ้น หรือคำนวณตารางชิ้นไม่ได้)
-    const splitProbe = other ? null : splitPlanDataAcrossDays(
+    let splitProbe = other ? null : splitPlanDataAcrossDays(
       { date, shift: schedShift, startTime, otCapMinutesByShift, rollIds: selectedIndexes }, rolls, workType,
       hasPieceOverride ? pieceMinutesList : undefined);
+    if (sawSplitCutsBlade(workType, splitProbe)) splitProbe = null;   // ใบเลื่อย: ไม่ตัดใบคร่อมวัน ยกทั้งงานไปวันถัดไป
 
     // เวลาเริ่มที่ตั้งไว้ ไม่มีนาทีทำงานเหลือในวันนั้นเลยหรือไม่ (ตกนอกช่วงกะแล้วโควตา OT ไม่พอ)
     // เช่นต่อเวลาจากงานก่อนหน้าที่จบ 21:24 ในกะเช้าที่ OT = 0 — ไม่มีใครทำงานตั้งแต่ 21:24 จนถึง 08:00 วันถัดไป
@@ -25782,6 +25793,43 @@ function syncPieceStatusAcrossChains() {
   return changed;
 }
 
+// รวมงานลับคมที่ถูกตัดใบเดียวคร่อมวันไว้แล้ว (ก่อนแก้ 18 ธ.ค. 69) — ย้ายทั้งใบไปอยู่ในส่วนสุดท้าย ใช้เวลาเต็มของใบ
+//   ทำเฉพาะกลุ่มที่ยังไม่มีใครกดเริ่ม/จบ · งานในคิวที่ทับกันจะถูกเลื่อนต่อท้ายตอนจัดคิว
+function sawMergeSplitBlades() {
+  let changed = false;
+  const byGroup = new Map();
+  (planTasks || []).forEach(t => {
+    if (!t || t.workType !== 'saw' || !t.splitGroupId || t.otherWork) return;
+    if (!byGroup.has(t.splitGroupId)) byGroup.set(t.splitGroupId, []);
+    byGroup.get(t.splitGroupId).push(t);
+  });
+  byGroup.forEach(list => {
+    if (list.length < 2 || list.some(planTaskIsSettled)) return;
+    list.sort((a, b) => (a.date + ' ' + a.startTime).localeCompare(b.date + ' ' + b.startTime));
+    const last = list[list.length - 1];
+    const shared = (last.rollIds || []).filter(i => list.slice(0, -1).some(o => (o.rollIds || []).includes(i)));
+    if (!shared.length) return;
+    const drop = new Set();
+    list.slice(0, -1).forEach(o => {
+      o.rollIds = (o.rollIds || []).filter(i => !shared.includes(i));
+      if (o.rollMinutesOverride) shared.forEach(i => { delete o.rollMinutesOverride[i]; });
+      if (!o.rollIds.length) drop.add(o.id);
+    });
+    if (last.rollMinutesOverride) {
+      shared.forEach(i => { delete last.rollMinutesOverride[i]; });
+      if (!Object.keys(last.rollMinutesOverride).length) delete last.rollMinutesOverride;
+    }
+    const scoped = getMatchingRollsForPlan(last.rollSet, last.rollColor);
+    last.totalTime = (last.rollIds || []).reduce((n, i) => n + (pieceMinutesOfTask(last, i, scoped) || 0), 0);
+    const end = computePlanEnd(last.date, last.startTime, last.totalTime, planScheduleShiftFor('saw', last.shift), last.otCapMinutesByShift || {});
+    if (end && end.time) { last.endTime = end.time; last.endDate = end.date || last.date; }
+    if (list.length - drop.size <= 1) list.forEach(o => { if (!drop.has(o.id)) o.splitGroupId = null; });
+    if (drop.size) planTasks = planTasks.filter(t => !drop.has(t.id));
+    changed = true;
+  });
+  if (changed) sawGrindPlanMemo = null;
+  return changed;
+}
 // ล้างสถานะที่ถูกคัดลอกผิดไปงานลับคมรอบใหม่ของใบเดียวกัน (ก่อนแก้ 17 ธ.ค. 69)
 //   จับเฉพาะที่ชัดเจน: บันทึกเหมือนของงานอื่นทุกตัว (เวลาเริ่ม/จบจริงตรงกันถึงมิลลิวินาที)
 //   และงานนี้วางแผนเริ่มหลังเวลาที่กดจบนั้น = เป็นรอบลับใหม่ ไม่ใช่ส่วนต่อของรอบเดิม
