@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-18.3';
+const APP_BUILD = '2026-12-18.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -16785,6 +16785,9 @@ function planDayEndApply(dateIso, workType, shifts, ends, caps, onlyShift, prevC
   // ผู้ใช้กดบันทึกเวลาเลิกงานเอง = สั่งมาแล้วว่าจะทำถึงเวลานี้ จึงเติมให้แม้ช่องว่างจะไม่ถึง 1 ชม.
   // (เพิ่ม OT ไป 40 นาทีแล้วไม่มีอะไรเกิดขึ้นเลย จะดูเหมือนปุ่มเสีย)
   const pulled = pullWorkIntoFreeTail(workType, dateIso, mainShiftKey, caps, true, PLAN_FILL_MIN_FREE);
+  // งานที่ถูกดึงมาจากวันถัดไปยังติดโควตา OT ของวันเดิม (0) — ใช้ OT ของวันนี้ แล้วจัดคิวต่อใหม่ (ผู้ใช้เจอ 18 ธ.ค. 69:
+  //   ตั้ง OT ขัด Roll ถึง 23:00 งาน GI 4"x2" 22 ชิ้นถูกดึงมาเริ่ม 16:56 แต่หยุดที่ 17:00 แล้วไปต่อวันถัดไป)
+  if (refreshPlanTaskEndTimes()) autoFixPlanSequencing();
   return { pulled, retimed, skipped, applied };
 }
 
