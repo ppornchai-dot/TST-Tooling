@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-18.9';
+const APP_BUILD = '2026-12-18.10';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8588,16 +8588,26 @@ function planAutoTaskActualStart(at) {
   return ts.length ? { ...at, date: ts[0].date, time: ts[0].startTime } : at;
 }
 // แจ้งคนที่เปิดแอปอยู่ (เครื่องที่วางแผนให้) ว่าระบบวางแผนอะไรไปบ้าง — กดไปดูงานในหน้าวางแผนได้
+// ถอดหลายใบติดๆ กัน (เช่น 11:47 / 11:50 / 11:50) ระบบวางทีละรอบ — ป็อปอัพที่ยังเปิดอยู่ต้องสะสมรายการ ไม่ใช่แทนที่
+//   (เจอจริง 18 ธ.ค. 69: วาง 115, 170, 191 ครบ แต่ป็อปอัพเหลือแค่ 191) · เวลาของรายการเก่าอ่านใหม่จากแผน (อาจถูกจัดคิวใหม่)
+let sawAutoPlanNoticeItems = [];
 function showSawAutoPlanNotice(made) {
   const old = document.getElementById('saw-autoplan-notice');
-  if (old) old.remove();
+  if (old) old.remove(); else sawAutoPlanNoticeItems = [];
   if (!notifyKindAllowed('saw')) return;
+  const keyOf = m => m.id + '|' + (m.taskIds || []).join(',');
+  const fresh = (made || []).map(m => ({ ...m }));
+  const keep = sawAutoPlanNoticeItems.filter(o => !fresh.some(m => keyOf(m) === keyOf(o)))
+    // งานอาจถูกรวมกับงานข้างเคียงไปแล้ว (id หาย) — ใช้เวลาเดิมที่แจ้งไว้
+    .map(o => ((o.taskIds || []).some(id => planTasks.some(t => t.id === id)) ? planAutoTaskActualStart(o) : o));
+  made = keep.concat(fresh);
+  sawAutoPlanNoticeItems = made;
   const el = document.createElement('div');
   el.id = 'saw-autoplan-notice';
   el.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:3000;max-width:min(380px,calc(100vw - 32px));background:var(--bg-surface);'
     + 'border:2px solid var(--accent);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px 14px;font-size:13px;color:var(--text-1);';
   el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;font-weight:800;color:var(--accent);margin-bottom:6px;">
-      วางแผนลับคมให้อัตโนมัติ<button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="this.closest('#saw-autoplan-notice').remove()">✕</button></div>
+      วางแผนลับคมให้อัตโนมัติ<button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="sawAutoPlanNoticeItems=[];this.closest('#saw-autoplan-notice').remove()">✕</button></div>
     ${made.map(m => `<div onclick="${jsCallAttr('goToSawGrindPlan', m.id)};this.closest('#saw-autoplan-notice').remove()" style="cursor:pointer;padding:3px 0;">
       ใบเลื่อย <b>${escapeHtmlAttr(m.id)}</b> — ${escapeHtmlAttr(fmtDateThaiShort(parseISODate(m.date)))} ${escapeHtmlAttr(m.time)}</div>`).join('')}
     <div style="font-size:11px;color:var(--text-3);margin-top:4px;">ระบบผลิตถอดใบเหล่านี้ออกจากเครื่อง · กดที่รายการเพื่อดู/แก้ในหน้าวางแผน</div>`;
