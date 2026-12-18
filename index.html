@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-18.4';
+const APP_BUILD = '2026-12-18.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -12532,7 +12532,7 @@ function planDayCellSettingsHtml(iso, workType, color, bg, inline) {
   if (workType === 'polish' && editable && !isPlanDayOff(iso)) {
     const nightTasks = planTasks.filter(t => t && t.workType === 'polish' && t.shift === 'night' && taskDisplayDate(t) === iso);
     const nightMin = nightTasks.reduce((n, t) => n + (Number(t.totalTime) || 0), 0);
-    nightBtn = chip('🌙', nightTasks.length ? formatMinutesAsHm(nightMin).replace('≈ ', '') : '',
+    nightBtn = chip('กะ', nightTasks.length ? formatMinutesAsHm(nightMin).replace('≈ ', '') : '',
       nightTasks.length
         ? 'กะดึกวันนี้มีงาน ' + nightTasks.length + ' รายการ — กดเพื่อดึงงานวันถัดไปมาเติมกะดึกให้เต็ม'
         : 'เพิ่มกะดึก (20:00–05:00) ให้วันนี้ แล้วดึงงานวันถัดไปมาวางให้เต็ม',
