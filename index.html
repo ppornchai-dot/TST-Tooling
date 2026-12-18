@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-18.1';
+const APP_BUILD = '2026-12-18.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -15682,10 +15682,22 @@ function autoFixPlanSequencing() {
 // คืน true ถ้ามีงานถูกแก้ — ผู้เรียกเป็นคนสั่งบันทึก
 function refreshPlanTaskEndTimes() {
   let anyChanged = false;
+  const today = dailyTodayIso();
   planTasks.forEach(t => {
     if (!t.date || !t.startTime || t.startTime === '—' || !t.totalTime) return;
     // ใบที่ทำจบแล้วและช่วงเวลาถูกตั้งตามที่ทำจริง (planApplyEarlyDone) — ไม่ยืดกลับเป็นเวลามาตรฐาน
     if (t.endFitActual && planTaskProgressState(t) === 'done') return;
+    // โควตา OT ของงาน = ของวันที่งานอยู่เสมอ (ผู้ใช้เจอ 18 ธ.ค. 69: ขัด Roll GI 4"x2" วันไม่มี OT แต่แผนจบ 17:36
+    //   เพราะงานติดโควตา OT 6 ชม. ของวันก่อนมา ตอนถูกเลื่อนข้ามวัน) · วันที่ผ่านไปแล้ว/งานที่ทำจบแล้วไม่แตะ
+    if (!t.otherWork && taskDisplayDate(t) >= today && planTaskProgressState(t) !== 'done') {
+      const day = planDayCapsFor(taskDisplayDate(t), t.workType);
+      const cur = t.otCapMinutesByShift || {};
+      const next = { morning: Math.max(0, day.morning || 0), night: Math.max(0, day.night || 0) };
+      if ((cur.morning || 0) !== next.morning || (cur.night || 0) !== next.night) {
+        t.otCapMinutesByShift = next;
+        anyChanged = true;
+      }
+    }
     const computed = computePlanEnd(t.date, t.startTime, t.totalTime, planTaskSchedShift(t), t.otCapMinutesByShift || {});
     if (!computed.time) return;
     const newEndDate = computed.date || t.date;
