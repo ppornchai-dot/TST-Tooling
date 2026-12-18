@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-18.8';
+const APP_BUILD = '2026-12-18.9';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -15805,6 +15805,7 @@ function tidyPlanAfterStateLoad(fromCloud) {
   if (syncPieceStatusAcrossChains()) changed = true;
   if (sawUndoCopiedPieceStatus()) changed = true;
   if (sawMergeSplitBlades()) { changed = true; autoFixPlanSequencing(); }
+  try { if (planSortSetPiecesAcrossTasks()) { changed = true; autoFixPlanSequencing(); } } catch (e) { /* ข้าม */ }
   try { if (rollAutoDressReset()) changed = true; } catch (e) { /* ข้าม */ }
   // ทะเบียน Roll SQ: เติมหน้าฟิล์ม/ความหนาที่ว่างจากชุดพี่น้องในสีเดียวกัน
   // (ฮุกนี้เป็นตัวจัดระเบียบข้อมูลหลังโหลดของทั้งแอป ไม่ใช่เฉพาะแผนงาน)
@@ -25884,6 +25885,78 @@ function syncPieceStatusAcrossChains() {
   return changed;
 }
 
+// ─── ชุด Roll เดียวกันเรียงชิ้นจากเบอร์แรกเสมอ (ผู้ใช้ขอ 18 ธ.ค. 69) ──────────────────────────────
+// งานแต่ง CNC / ขัด Roll ของชุด+สีเดียวกันที่ต่อคิวกัน (ไม่มีงานชุดอื่นคั่น) — กระจายชิ้นใหม่ให้เรียงตามลำดับในทะเบียน
+//   เจอจริง: งานขัด GI 4"x2" Forming ใบแรก F4-B…FS1-L (11 ชิ้น) ใบถัดไป F1-T, F1-B… (22 ชิ้น) — F1 ต้องมาก่อน
+//   แต่ละใบคงจำนวนชิ้นเดิม แค่สลับว่าใบไหนได้ชิ้นไหน แล้วคิดเวลาใหม่ · ทำเฉพาะงานที่ยังไม่มีใครกดเริ่มทั้งกลุ่ม
+//   ข้ามกลุ่มที่มีชิ้นถูกตัดแบ่งไปหลายงาน (ชิ้นเดียวกันอยู่มากกว่า 1 งาน) — นาทีของชิ้นนั้นเป็นแค่บางส่วน
+const PLAN_SET_ORDER_TYPES = ['cnc', 'polish'];
+function planSortSetPiecesAcrossTasks() {
+  let changed = false;
+  PLAN_SET_ORDER_TYPES.forEach(wt => {
+    const field = (PLAN_WORKTYPE_META[wt] || {}).field;
+    const list = (planTasks || []).filter(t => t && t.workType === wt && !t.otherWork && t.startTime && t.startTime !== '—'
+      && planTaskProgressState(t) !== 'done')
+      .sort((a, b) => (a.date + ' ' + a.startTime).localeCompare(b.date + ' ' + b.startTime));
+    const keyOf = t => (t.rollSet || '') + '|' + (t.rollColor || '');
+    for (let a = 0; a < list.length;) {
+      let b = a + 1;
+      while (b < list.length && keyOf(list[b]) === keyOf(list[a])) b++;
+      const grp = list.slice(a, b);
+      a = b;
+      if (grp.length < 2) continue;
+      if (grp.some(t => planTaskProgressState(t) !== 'wait' || planTaskIsSettled(t))) continue;
+      // ชิ้นของกลุ่มนี้ต้องไม่อยู่ในงานอื่นนอกกลุ่ม (ส่วนต่อของชิ้นที่อยู่นอกกลุ่ม = ไม่แตะ)
+      const ids = new Set();
+      grp.forEach(t => (t.rollIds || []).forEach(i => ids.add(Number(i))));
+      const ext = (planTasks || []).some(o => o && !grp.includes(o) && o.workType === wt && keyOf(o) === keyOf(grp[0])
+        && planTaskProgressState(o) !== 'done' && (o.rollIds || []).some(i => ids.has(Number(i))));
+      if (ext) continue;
+      const scoped = getMatchingRollsForPlan(grp[0].rollSet, grp[0].rollColor);
+      // นาทีรวมของแต่ละชิ้น (ชิ้นที่ถูกตัดไว้หลายงานรวมกลับเป็นชิ้นเดียว)
+      const mins = new Map(), seq = [];
+      grp.forEach(t => (t.rollIds || []).forEach(i => {
+        const k = Number(i);
+        if (!mins.has(k)) { mins.set(k, 0); seq.push(k); }
+        mins.set(k, mins.get(k) + (pieceMinutesOfTask(t, k, scoped) || 0));
+      }));
+      const order = seq.slice().sort((x, y) => x - y);
+      if (order.every((v, k) => v === seq[k])) continue;   // เรียงอยู่แล้ว
+      if (order.some(i => !scoped[i] || !(mins.get(i) > 0))) continue;
+      // แต่ละงานคงเวลาเดิม — ไล่ใส่ชิ้นตามลำดับ ชิ้นที่ล้นงานตัดส่วนที่เหลือไปต้นงานถัดไป (แบบเดียวกับที่ระบบตัดเดิม)
+      const caps = grp.map(t => Number(t.totalTime) || 0);
+      const queue = order.map(i => ({ i, left: mins.get(i) }));
+      const plan = grp.map(() => []);
+      let q = 0;
+      for (let k = 0; k < grp.length; k++) {
+        let room = k === grp.length - 1 ? Infinity : caps[k];
+        while (q < queue.length && room > 0) {
+          const take = Math.min(queue[q].left, room);
+          plan[k].push({ i: queue[q].i, m: take });
+          queue[q].left -= take; room -= take;
+          if (queue[q].left <= 0) q++;
+        }
+      }
+      if (plan.some(p => !p.length)) continue;
+      grp.forEach((t, k) => {
+        const ov = {};
+        plan[k].forEach(x => {
+          const full = parseFloat((scoped[x.i] || {})[field]) || 0;
+          if (Math.abs(x.m - full) > 0.001) ov[x.i] = Math.round(x.m * 100) / 100;
+        });
+        t.rollIds = plan[k].map(x => x.i);
+        if (Object.keys(ov).length) t.rollMinutesOverride = ov; else delete t.rollMinutesOverride;
+        t.rollName = t.rollIds.map(i => scoped[i].name).join(', ');
+        t.rollId = t.rollIds.length + ' Roll';
+        t.totalTime = Math.round(plan[k].reduce((n, x) => n + x.m, 0) * 100) / 100;
+        const c = computePlanEnd(t.date, t.startTime, t.totalTime, planTaskSchedShift(t), t.otCapMinutesByShift || {});
+        if (c.time) { t.endTime = c.time; t.endDate = c.date || t.date; t.otMinutes = c.otMinutes || 0; t.otMinutesByShift = c.otMinutesByShift || {}; }
+      });
+      changed = true;
+    }
+  });
+  return changed;
+}
 // รวมงานลับคมที่ถูกตัดใบเดียวคร่อมวันไว้แล้ว (ก่อนแก้ 18 ธ.ค. 69) — ย้ายทั้งใบไปอยู่ในส่วนสุดท้าย ใช้เวลาเต็มของใบ
 //   ทำเฉพาะกลุ่มที่ยังไม่มีใครกดเริ่ม/จบ · งานในคิวที่ทับกันจะถูกเลื่อนต่อท้ายตอนจัดคิว
 function sawMergeSplitBlades() {
