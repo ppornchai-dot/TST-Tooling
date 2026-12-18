@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-18.7';
+const APP_BUILD = '2026-12-18.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7325,12 +7325,19 @@ function prodSqNormColor(c) {
 //   taskId = งานลับคมอัตโนมัติที่ต้องย้ายไปใบที่ถูก (ดู sawCodeFixRepair)
 const PROD_SAW_CODE_FIX = [
   { from: '162', to: '164', endedAt: '2026-12-03T07:54:50.203+00:00', taskId: 'PT-125631' },
+  //   เคส 18 ธ.ค. 69: เครื่อง C5 ใส่ใบ "142" 17 ธ.ค. 22:43 (ไม่มีในทะเบียน) ถอด 18 ธ.ค. 09:54 — ใบจริงคือ 147
+  //   ไม่รู้เวลาถอดถึงมิลลิวินาที (ตัวกลางเรียกจากเครื่องเราไม่ได้) จึงจับจากเครื่อง + เวลาใส่ในช่วงนั้นแทน
+  { from: '142', to: '147', machine: 'C5', startedFrom: '2026-12-17T15:38:00Z', startedTo: '2026-12-17T15:50:00Z' },
 ];
-function prodSawCodeFixOf(code, endedAt) {
-  const t = Date.parse(endedAt || '');
-  if (!isFinite(t)) return null;
+// r = แถวรอบจากระบบผลิต (ใช้กับรายการที่จับจากเครื่อง + ช่วงเวลาใส่)
+function prodSawCodeFixOf(code, endedAt, r) {
   const k = String(code == null ? '' : code).trim().replace(/^0+(?=\d)/, '');
-  return PROD_SAW_CODE_FIX.find(x => x.from === k && Date.parse(x.endedAt) === t) || null;
+  const t = Date.parse(endedAt || '');
+  const st = r ? Date.parse(r.started_at || '') : NaN;
+  const mc = r ? String(r.machine_id || '').trim().toUpperCase() : '';
+  return PROD_SAW_CODE_FIX.find(x => x.from === k && (x.endedAt
+    ? isFinite(t) && Date.parse(x.endedAt) === t
+    : isFinite(st) && x.machine === mc && st >= Date.parse(x.startedFrom) && st < Date.parse(x.startedTo))) || null;
 }
 // ─── แก้เลขชุด Roll SQ ที่ฝ่ายผลิตบันทึกผิด — ทีละรอบ (ผู้ใช้ขอ 11 ธ.ค. 69) ───────────────────────────
 //   เคส 11 ธ.ค. 69: เครื่อง P4 สีทอง ใส่ 9 ธ.ค. 15:52 ลงเป็นชุด "1" (GI 4"x2" สีทองไม่มีชุด 1) — ชุดจริงคือชุดที่ 7
@@ -7353,7 +7360,7 @@ function prodSqCodeFixOf(r) {
 function prodSqNormRows(json) {
   (json && json.rows || []).forEach(r => {
     if (!r) return;
-    const fx = prodSawCodeFixOf(r.code, r.ended_at);
+    const fx = prodSawCodeFixOf(r.code, r.ended_at, r);
     if (fx) { r.code_recorded = r.code; r.code = fx.to; }
   });
   (json && json.rows || []).forEach(r => { if (r && r.color != null) r.color = prodSqNormColor(r.color); });
