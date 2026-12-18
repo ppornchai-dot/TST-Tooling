@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-18.2';
+const APP_BUILD = '2026-12-18.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -12496,11 +12496,12 @@ function planDayCellSettingsHtml(iso, workType, color, bg, inline) {
   const autoOtOn = !!autoOt && ends.some(x => x.k === 'morning' && x.v === autoOt.end);
   const autoOtTip = autoOtOn ? '\nระบบตั้งให้อัตโนมัติ — เครื่องผลิตเลิกหลัง ' + SAW_AUTO_OT_END + ' ' + autoOt.machines.length + ' เครื่อง: '
     + autoOt.machines.map(x => x.m + ' ' + x.end).join(', ') + '\nกดเพื่อแก้เอง (แก้แล้วระบบจะไม่เปลี่ยนให้อีก)' : '';
-  const chip = (icon, text, tip, set, onclick) => {
-    const inner = icon + (text && !inline ? ' ' + escapeHtmlAttr(text) : '');
+  // showText = โชว์ข้อความต่อไอคอนแม้ในช่องวันแบบย่อ (inline) — หน้าช่าง: OT เป็นเวลาเลิกงานเลย เช่น "OT 20:00" (ผู้ใช้ขอ 18 ธ.ค. 69)
+  const chip = (icon, text, tip, set, onclick, showText) => {
+    const inner = icon + (text && (!inline || showText) ? ' ' + escapeHtmlAttr(text) : '');
     const style = 'font-size:11px;font-weight:700;padding:2px 6px;border-radius:6px;line-height:1.35;max-width:100%;' +
       'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + color + ';';
-    if (!editable) return set ? `<span style="${style}background:${bg};">${inner}</span>` : '';
+    if (!editable) return set ? `<span title="${escapeHtmlAttr(tip)}" style="${style}background:${bg};">${inner}</span>` : '';
     return `<button class="btn btn-ghost btn-sm" title="${escapeHtmlAttr(tip)}" onclick="${onclick}"
       style="${style}border-color:${color};${set ? `background:${bg};` : 'border-style:dashed;'}">${inner}</button>`;
   };
@@ -12522,7 +12523,7 @@ function planDayCellSettingsHtml(iso, workType, color, bg, inline) {
   // ใช้ตัวอักษร "OT" ตรงๆ แทนไอคอนนาฬิกา — ไอคอนเล็กมากและดูไม่ออกว่าเป็นปุ่มเรื่อง OT
   const otBtn = chip(autoOtOn ? 'OT⚙' : 'OT', ends.map(x => x.v).join('/'),
     (otTip || 'เลือกว่าวันนี้เลิกงานกี่โมง แล้วระบบคิดเวลา OT ให้ทุกงานของวันนี้เอง') + autoOtTip,
-    ends.length, jsCallAttr('openPlanDayEndModal', iso, workType, ''));
+    ends.length, jsCallAttr('openPlanDayEndModal', iso, workType, ''), !editable);
   const whoBtn = chip('👤', names.map(x => x.v).join('/'),
     nameTip || 'ใส่ชื่อคนที่ทำงานของวันนี้', names.length,
     jsCallAttr('openPlanDayWorkerModal', iso, workType, ''));
