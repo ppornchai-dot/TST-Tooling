@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-21.2';
+const APP_BUILD = '2026-12-21.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7346,9 +7346,17 @@ const PROD_SQ_CODE_FIX = [
   { machine: 'P4', color: 'gold', from: '1', to: '7', startedFrom: '2026-12-09T15:52:00+07:00', startedTo: '2026-12-09T15:53:00+07:00' },
   //   เคส 17 ธ.ค. 69: เครื่อง P4 สีฟ้า เปลี่ยน SQ 21:11–21:26 (งาน PS 4x2 White Orange) ลงเป็นชุด "0" — ชุดจริงคือ No.3
   //   รูปจากหน้างานไม่บอกวันที่ (น่าจะคืน 16 ธ.ค.) — คลุมช่วง 21:05–21:35 ทั้งวันที่ 16 และ 17 · ชุด "0" ไม่มีอยู่จริง จึงไม่โดนรอบอื่น
-  { machine: 'P4', color: 'blue', from: '0', to: '3', startedFrom: '2026-12-16T21:05:00+07:00', startedTo: '2026-12-16T21:35:00+07:00' },
-  { machine: 'P4', color: 'blue', from: '0', to: '3', startedFrom: '2026-12-17T21:05:00+07:00', startedTo: '2026-12-17T21:35:00+07:00' },
+  //   เคส 21 ธ.ค. 69: รอบเดียวกันนี้ระบบผลิตส่งขนาดมาเป็น GI 4x4 — ชุดจริงคือ GS 4x2 (ผู้ใช้แจ้ง) → size = ขนาดที่ใช้จับคู่ทะเบียนแทน product_code
+  //   ใส่ทั้งเลขชุด "0" (ก่อนแก้) และ "3" (ถ้าฝ่ายผลิตแก้เลขชุดเองแล้ว) ให้ได้ขนาดที่ถูกเหมือนกัน
+  { machine: 'P4', color: 'blue', from: '0', to: '3', size: 'GS|4x2', startedFrom: '2026-12-16T21:05:00+07:00', startedTo: '2026-12-16T21:35:00+07:00' },
+  { machine: 'P4', color: 'blue', from: '0', to: '3', size: 'GS|4x2', startedFrom: '2026-12-17T21:05:00+07:00', startedTo: '2026-12-17T21:35:00+07:00' },
+  { machine: 'P4', color: 'blue', from: '3', to: '3', size: 'GS|4x2', startedFrom: '2026-12-16T21:05:00+07:00', startedTo: '2026-12-16T21:35:00+07:00' },
+  { machine: 'P4', color: 'blue', from: '3', to: '3', size: 'GS|4x2', startedFrom: '2026-12-17T21:05:00+07:00', startedTo: '2026-12-17T21:35:00+07:00' },
 ];
+// ขนาดของรอบ SQ ที่ใช้จับคู่กับทะเบียน — ขนาดที่แก้ไว้ (size_fix) มาก่อน product_code จากระบบผลิต
+function prodSqRoundSizeKey(r) {
+  return (r && r.size_fix) || fgProductCodeToKey(String((r && r.product_code) || ''));
+}
 function prodSqCodeFixOf(r) {
   const t = Date.parse(r.started_at || '');
   if (!isFinite(t)) return null;
@@ -7368,7 +7376,7 @@ function prodSqNormRows(json) {
   // แก้เลขชุด SQ หลังรวมรอบกดซ้ำแล้ว — เวลาใส่ของรอบที่รวม = เวลาใส่ครั้งแรก (ตรงกับที่หน้าจอแสดง)
   (json && json.rows || []).forEach(r => {
     const fx = r && r.color != null ? prodSqCodeFixOf(r) : null;
-    if (fx) { r.code_recorded = r.code; r.code = fx.to; }
+    if (fx) { if (String(r.code) !== fx.to) r.code_recorded = r.code; r.code = fx.to; if (fx.size) r.size_fix = fx.size; }
   });
   return json;
 }
@@ -7594,7 +7602,7 @@ function loadProdSqInUse(force) {
       const open = (json.rows || []).filter(r => r && r.is_open && r.machine_id);
       // ระบบผลิตส่ง product_code มากับแต่ละรอบแล้ว (สินค้าที่ผลิตมากที่สุดในรอบ · รอบที่ยังไม่มียอดใช้สินค้าของ MO)
       // ใช้ตัวนั้นก่อน — ยอด FG เป็นแค่ทางสำรองของรอบที่ไม่มี product_code (ไม่ต้องดึง FG ถ้าทุกรอบมีแล้ว)
-      const apiSizeKey = r => fgProductCodeToKey(String(r.product_code || ''));
+      const apiSizeKey = r => prodSqRoundSizeKey(r);
       const needFg = open.filter(r => !apiSizeKey(r));
       let fgRows = [];
       if (needFg.length) {
@@ -8916,7 +8924,7 @@ async function fetchProdToolingRounds(kind, fromIso, toIso, force) {
 
 // รอบหนึ่งของ SQ → ชุดในทะเบียน (ขนาดจาก product_code + สี + ชุดที่ N) — เกณฑ์เดียวกับ loadProdSqInUse
 function prodSqSetOfRound(r, heads) {
-  const sizeKey = fgProductCodeToKey(String(r.product_code || ''));
+  const sizeKey = prodSqRoundSizeKey(r);
   const cands = !sizeKey ? [] : heads.filter(h => sqSizeMatchesProd(h.sizeSq, sizeKey)
     && h.color === r.color && sqSetMatchesProdCode(h, r.code));
   return { sizeKey, head: cands.length === 1 ? cands[0] : null, candCount: cands.length };
