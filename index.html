@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-21.1';
+const APP_BUILD = '2026-12-21.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -15886,7 +15886,38 @@ function mergeAdjacentPlanTasks() {
         // โควตา OT ของงานที่รวมแล้ว = ของวันนั้นเท่านั้น (วันไม่ได้ตั้ง OT = ไม่มี OT)
         const mergedCaps = planDayCapsFor(taskDisplayDate(prev), prev.workType);
         const wouldSplit = splitPlanDataAcrossDays({ date: prev.date, shift: planTaskSchedShift(prev), startTime: prev.startTime, otCapMinutesByShift: mergedCaps, rollIds: combinedRollIds }, rolls, prev.workType, combinedMinutesList);
-        if (wouldSplit) continue; // รวมแล้วจะข้ามรอบกะจริง ต้องแยกไว้ตามเดิม
+        if (wouldSplit) {
+          // รวมแล้วข้ามวัน ต้องแยกไว้ — แต่แยกให้ "ตรงวัน": ใบแรกเต็มวันของมัน ใบหลังเริ่มวันทำงานถัดไป
+          // (เจอจริง 21 ธ.ค. 69: GI 4"x4" Forming ใบแรก 08:00–08:56 ใบหลัง 08:56–วันถัดไป อยู่วันเดียวกัน
+          //  ปฏิทินยุบเป็นการ์ด ×2 กดแล้วไม่เปิดฟอร์มแก้ไข) — ทำเฉพาะแบ่ง 2 ส่วน กะเดิม ไม่ใช่ใบเลื่อย
+          if (prev.workType !== 'saw' && Array.isArray(wouldSplit) && wouldSplit.length === 2
+            && (prev.endDate || prev.date) === cur.date
+            && wouldSplit.every(g => !g.shiftKey || g.shiftKey === prev.shift)) {
+            const sig = t => (t.rollIds || []).join(',') + '|' + Math.round((Number(t.totalTime) || 0) * 10) + '|' + t.date + ' ' + t.startTime;
+            const [g0, g1] = wouldSplit;
+            if (sig(prev) !== sig(g0) || sig(cur) !== sig(g1)) {
+              [[prev, g0], [cur, g1]].forEach(([t, g]) => {
+                t.date = g.date; t.startTime = g.startTime; t.endTime = g.endTime; t.endDate = g.endDate || g.date;
+                t.rollIds = g.rollIds; t.rollId = g.rollId; t.rollName = g.rollName;
+                t.totalTime = Math.round(g.totalTime * 100) / 100;
+                t.otMinutes = g.otMinutes || 0; t.otMinutesByShift = g.otMinutesByShift || {};
+                const ov = {};
+                g.rollIds.forEach(idx => {
+                  const r = scoped[idx];
+                  const full = parseFloat((r || {})[field]) || 0;
+                  const m = g.rollMinutesOverride[idx];
+                  if (m != null && Math.abs(m - full) > 0.001) ov[idx] = Math.round(m * 100) / 100;
+                });
+                t.rollMinutesOverride = Object.keys(ov).length ? ov : undefined;
+                t.otCapMinutesByShift = planDayCapsFor(taskDisplayDate(t), t.workType);
+              });
+              if (!prev.splitGroupId) prev.splitGroupId = cur.splitGroupId || ('SG-' + String(prev.id).replace(/^PT-/, ''));
+              cur.splitGroupId = prev.splitGroupId;
+              anyChanged = true;
+            }
+          }
+          continue; // รวมแล้วจะข้ามรอบกะจริง ต้องแยกไว้ตามเดิม
+        }
         prev.rollIds = combinedRollIds;
         prev.rollId = combinedRollIds.length + ' Roll';
         prev.rollName = rolls.map(r => r.name).join(', ');
