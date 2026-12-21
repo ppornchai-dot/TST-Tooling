@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-21.5';
+const APP_BUILD = '2026-12-21.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -17554,6 +17554,66 @@ function planChainAfterEarlyDone(moves, before) {
   });
   return moved;
 }
+// งานที่ยังไม่ได้ทำของวันนี้ ซึ่งเวลาเริ่มตามแผนผ่านไปแล้ว และอยู่ก่อนเวลาจบจริงของงานที่ทำล่าสุดในคิวเดียวกัน
+//   → ต่อเวลาจากงานที่จบจริงล่าสุด (ผู้ใช้ขอ 21 ธ.ค. 69: SQ ชุด 6 / ชุด 3 ยังไม่ทำ แต่ค้างอยู่ 08:50–14:50 ก่อนงานที่ทำจบ 15:06)
+//   จุดต่อ = เวลาจบจริงของงานล่าสุดที่ทำจบ/กำลังทำ (ไม่ใช่ "ตอนนี้" — ไม่งั้นแผนขยับทุกนาทีและบันทึกไม่หยุด)
+//   คืน [{ anchor, overdue: [งาน...] }] ต่อคิว
+function planOverduePendingMoves(workType) {
+  const today = dailyTodayIso();
+  const nowKey = today + ' ' + nowHHMM();
+  const lanes = new Map();
+  planTasks.forEach(t => {
+    if (t.workType !== workType || !t.startTime || t.startTime === '—' || !t.totalTime) return;
+    const k = planTaskLane(t);
+    if (!lanes.has(k)) lanes.set(k, []);
+    lanes.get(k).push(t);
+  });
+  const out = [];
+  lanes.forEach(list => {
+    let anchor = null, aKey = '';
+    list.forEach(t => {
+      const st = planTaskProgressState(t);
+      if ((st !== 'done' && st !== 'doing') || taskDisplayDate(t) > today) return;
+      const le = planTaskLiveEnd(t);
+      if (!le) return;
+      const k = le.date + ' ' + le.time;
+      if (k > aKey) { aKey = k; anchor = t; }
+    });
+    if (!anchor || aKey.slice(0, 10) < today) return;
+    const overdue = list.filter(t => t !== anchor && planTaskProgressState(t) === 'wait' && taskDisplayDate(t) === today
+        && (t.date + ' ' + t.startTime) < nowKey && (t.date + ' ' + t.startTime) < aKey)
+      .sort((a, b) => (a.date + ' ' + a.startTime).localeCompare(b.date + ' ' + b.startTime) || (a.id < b.id ? -1 : 1));
+    if (overdue.length) out.push({ anchor, overdue });
+  });
+  return out;
+}
+function planApplyOverduePending(list) {
+  let n = 0;
+  list.forEach(x => {
+    const le = planTaskLiveEnd(x.anchor);
+    if (!le) return;
+    const saved = { date: x.anchor.endDate, time: x.anchor.endTime };
+    x.anchor.endDate = le.date; x.anchor.endTime = le.time;   // ต่อจากเวลาจบจริง แล้วคืนค่าเดิม
+    const od = new Set(x.overdue.map(t => t.id));
+    // งานที่ยังไม่ทำซึ่งอยู่หลังกลุ่มนี้ — เก็บลำดับเดิมไว้ก่อนขยับ
+    const later = planTasks.filter(t => t.workType === x.anchor.workType && planSameLane(t, x.anchor) && !od.has(t.id) && t !== x.anchor
+        && t.startTime && t.startTime !== '—' && t.totalTime && planTaskProgressState(t) === 'wait')
+      .map(t => ({ t, key: t.date + ' ' + t.startTime }))
+      .filter(y => y.key >= x.overdue[0].date + ' ' + x.overdue[0].startTime)
+      .sort((p, q) => p.key.localeCompare(q.key) || (p.t.id < q.t.id ? -1 : 1));
+    n += rechainPlanTasksAfter(x.anchor.id, [x.anchor.id].concat(x.overdue.map(t => t.id)));
+    x.anchor.endDate = saved.date; x.anchor.endTime = saved.time;
+    // งานถัดไปที่ถูกทับ เลื่อนต่อท้ายตามลำดับเดิม (ไม่ให้แซงคิวกลุ่มที่เพิ่งย้าย) · ไม่ทับ = หยุด
+    let prev = x.overdue[x.overdue.length - 1];
+    for (const y of later) {
+      const cont = nextValidPlanContinuePoint(planScheduleShiftFor(prev.workType, prev.shift), prev.endDate || prev.date, prev.endTime, prev.otCapMinutesByShift, prev.workType);
+      if (y.key >= cont.date + ' ' + cont.time) break;
+      n += rechainPlanTasksAfter(prev.id, [prev.id, y.t.id]);
+      prev = y.t;
+    }
+  });
+  return n;
+}
 function planApplyEarlyDone(moves, chain) {
   if (!moves.length) return 0;
   const before = new Map(planTasks.map(t => [t.id, { date: t.date, startTime: t.startTime, endDate: t.endDate, endTime: t.endTime }]));
@@ -17575,7 +17635,7 @@ function planPullNowKick(delayMs) {
   if (planPullNowTimer) return;
   let has = false;
   try { has = PLAN_PULL_NOW_TYPES.some(wt => planEarlyDoneMoves(wt).length > 0 || !!planPullNowWork(wt)) || autoFillOtTails(true, true)
-    || PLAN_EARLY_FIT_TYPES().some(wt => planEarlyDoneMoves(wt).length > 0); } catch (e) { has = false; }
+    || PLAN_EARLY_FIT_TYPES().some(wt => planEarlyDoneMoves(wt).length > 0 || planOverduePendingMoves(wt).length > 0); } catch (e) { has = false; }
   if (!has) return;
   const wait = delayMs != null ? delayMs : 1500 + Math.floor(Math.random() * 4000);
   planPullNowTimer = setTimeout(() => { planPullNowTimer = null; planPullNowNow(); }, wait);
@@ -17596,6 +17656,8 @@ function planPullNowNow() {
     });
     // ประเภทอื่น (CNC / Roll SQ / ใบเลื่อย / มีด) — ใบที่จบเร็วกว่าแผน ช่วงตามแผน = ช่วงที่ทำจริง แล้วดึงงานที่ยังไม่ทำมาต่อเวลาจบจริง
     PLAN_EARLY_FIT_TYPES().forEach(wt => { early += planApplyEarlyDone(planEarlyDoneMoves(wt), true); });
+    // งานที่ยังไม่ทำซึ่งเลยเวลาแล้ว และค้างอยู่ก่อนงานที่ทำจบล่าสุด → ต่อเวลาจากงานที่จบจริงล่าสุด
+    PLAN_EARLY_FIT_TYPES().forEach(wt => { early += planApplyOverduePending(planOverduePendingMoves(wt)); });
     if (early) { autoFixPlanSequencing(); mergeAdjacentPlanTasks(); }
     // เวลา OT ท้ายวันที่ยังว่าง → ดึงงานวันถัดไปมาเติม แล้วบันทึกขึ้นระบบ (ให้ทุกเครื่องเห็นเหมือนกัน)
     let otFill = false;
