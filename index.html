@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-21.3';
+const APP_BUILD = '2026-12-21.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7934,6 +7934,17 @@ function sawLastGrindIso(r) {
 }
 
 // ยอดตัดของใบหนึ่ง: ตั้งต้น + ระบบผลิต · และส่วนที่ตัดหลังลับคมล่าสุด
+// การถอดที่ฝ่ายผลิตบันทึกผิด (ใส่ใบผิดแล้วใส่ใบเดิมกลับ) — ไม่นับเป็นการถอด: ไม่ขึ้นรอลับคม และไม่วางแผนลับให้
+//   เจอจริง 21 ธ.ค. 69: P1 ถอด 170 ใส่ 169 ตอน 14:11/14:27 แล้วใส่ 170 กลับ 14:33 — ระบบวางแผนลับ 170 ไว้ 14:11–15:01
+const PROD_SAW_IGNORE_REMOVAL = [
+  { code: '170', machine: 'P1', from: '2026-12-21T14:05:00+07:00', to: '2026-12-21T14:40:00+07:00' },
+];
+function sawRemovalIgnored(code, machine, endedAt) {
+  const ms = Date.parse(endedAt || '');
+  if (!ms) return false;
+  return PROD_SAW_IGNORE_REMOVAL.some(x => sawCodeKey(code) === x.code && String(machine || '') === x.machine
+    && ms >= Date.parse(x.from) && ms <= Date.parse(x.to));
+}
 function sawUsageInfo(r) {
   const base = sawBaselineTons(r);
   const p = prodSawFor(r);
@@ -7957,7 +7968,7 @@ function sawUsageInfo(r) {
     const gMs = idx >= 0 ? (sawGrindPlanInfo().doneMs || new Map()).get(idx) || 0 : 0;
     if (gMs && toISODate(new Date(gMs)) === remDate && gMs < Date.parse(removedAt)) groundAfter = false;
   }
-  const waiting = !!removedAt && !groundAfter;
+  const waiting = !!removedAt && !groundAfter && !sawRemovalIgnored(r && r.id, last && last.machine, removedAt);
   return { base, prodT, total: base + prodT, p, sinceGrind, sinceGrindPcs, open, last, removedAt, waiting, lastGrind: ls };
 }
 // "8.91 ตัน · 372 เส้น" — ตันเป็นตัวหลัก เส้นต่อท้าย (จำนวนเส้นมีเฉพาะยอดจากระบบผลิต ยอดตั้งต้นในทะเบียนมีแต่ตัน)
@@ -8450,28 +8461,71 @@ function sawAutoPlanCandidates() {
       || (sawCodeKey(x.r.id) === fx.from && Date.parse(x.u.removedAt) < Date.parse(fx.endedAt)))
     && (parseFloat(x.r.grindTime) || 0) > 0);
 }
+// งานลับคมที่ระบบวางเองตอนถอด แต่ใบนั้นไม่ต้องลับแล้ว — ยังไม่มีใครกดเริ่ม/จบใบนั้น และ
+//   (ก) ระบบผลิตใส่ใบนั้นกลับเข้าเครื่องหลังการถอดที่ทำให้วางแผน (ใส่ผิดแล้วใส่คืน) หรือ
+//   (ข) การถอดรอบนั้นอยู่ในรายการบันทึกผิด (PROD_SAW_IGNORE_REMOVAL)
+// คืน [{ t, i, r, u }] — ระบบเอาใบนั้นออกจากแผนให้ (ผู้ใช้ขอ 21 ธ.ค. 69)
+function sawAutoPlanStale() {
+  if (!prodSawLive || prodSawLive.status !== 'ok') return [];
+  const reg = (toolingData || {}).saw || [];
+  const out = [];
+  (planTasks || []).forEach(t => {
+    if (!t || t.workType !== 'saw' || !t.autoFromProd || t.otherWork) return;
+    const d = taskDisplayDate(t);
+    if ((dailyStatusByDate[d] || {})[t.id] === 'done') return;
+    (t.rollIds || []).forEach(i => {
+      const r = reg[Number(i)];
+      if (!r || pieceEntryFor(d, t.id, Number(i)).status !== 'pending') return;
+      const u = sawUsageInfo(r);
+      const back = !!(u.open && r.autoPlanFor && Date.parse(u.open.startedAt) > Date.parse(r.autoPlanFor));
+      const ign = !!(u.last && u.last.endedAt && sawRemovalIgnored(r.id, u.last.machine, u.last.endedAt));
+      if (back || ign) out.push({ t, i: Number(i), r, u });
+    });
+  });
+  return out;
+}
+function sawAutoPlanDropStale() {
+  const list = sawAutoPlanStale();
+  list.forEach(x => {
+    const t = planTasks.find(p => p.id === x.t.id);
+    if (!t) return;
+    const rest = (t.rollIds || []).filter(i => Number(i) !== x.i);
+    if (rest.length) planTaskSetPieces(t, rest);
+    else planTasks = planTasks.filter(p => p.id !== t.id);
+    // จดการถอดล่าสุดไว้ — ไม่ให้วางแผนซ้ำจากการถอดรอบเดียวกัน
+    if (x.u.last && x.u.last.endedAt) x.r.autoPlanFor = x.u.last.endedAt;
+  });
+  return list.length;
+}
 let sawAutoPlanTimer = null;
 function sawAutoPlanRemoved(delayMs) {
   if (typeof cloudSyncReady === 'undefined' || !cloudSyncReady || EMBED_VIEW) return;
-  if (sawAutoPlanTimer || !sawAutoPlanCandidates().length) return;
+  if (sawAutoPlanTimer || (!sawAutoPlanCandidates().length && !sawAutoPlanStale().length)) return;
   const wait = delayMs != null ? delayMs : Math.floor(Math.random() * 5000);
   sawAutoPlanTimer = setTimeout(() => { sawAutoPlanTimer = null; sawAutoPlanRunNow(); }, wait);
 }
 function sawAutoPlanRunNow() {
-  if (!cloudSyncReady || !sawAutoPlanCandidates().length) return;
+  if (!cloudSyncReady || (!sawAutoPlanCandidates().length && !sawAutoPlanStale().length)) return;
   // เครื่องนี้มีของที่ผู้ใช้กดค้างรอเขียน/กำลังแก้ชนอยู่ — ห้ามแย่งช่องทำซ้ำ (cloudReapply) ของผู้ใช้ไป รอแล้วค่อยลองใหม่
   if (cloudWriteInFlight || cloudWritePending || cloudReapply) { sawAutoPlanRemoved(3000); return; }
   withCloudRetry(() => {
     // คิดใหม่บนข้อมูลล่าสุดทุกครั้ง (รอบทำซ้ำหลังชนกับเครื่องอื่น อาจมีคนวางแผนไปแล้ว)
+    const dropped = sawAutoPlanDropStale();
+    if (dropped) sawGrindPlanMemo = null;
     const list = sawAutoPlanCandidates();
-    if (!list.length) return 'noop';
+    if (!list.length && !dropped) return 'noop';
     const made = [];
     list.forEach(x => {
       const at = planSawGrindAuto(x.idx);
       x.r.autoPlanFor = x.u.removedAt;   // จดไว้แม้วางไม่ได้ — ไม่ต้องลองซ้ำทุกครั้งที่ดึงข้อมูล
       if (at) made.push({ id: x.r.id, ...at });
     });
-    if (!made.length) { persistState(); return; }
+    if (!made.length) {
+      if (dropped) { autoFixPlanSequencing(); mergeAdjacentPlanTasks(); }
+      persistState();
+      if (dropped) { if (currentPage === 'plan') renderCurrentPlanView(); rerenderProdSawViews(); }
+      return;
+    }
     autoFixPlanSequencing();
     const shown = made.map(planAutoTaskActualStart);   // ก่อนรวมงาน — รวมแล้ว id ของงานอาจหายไป
     mergeAdjacentPlanTasks();
