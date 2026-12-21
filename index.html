@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-18.10';
+const APP_BUILD = '2026-12-21.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -15780,8 +15780,12 @@ function autoFillPlanDayTails() {
 //   เบา: กวาดรอบเดียว · เฉพาะวันที่ตั้งเวลาเลิกไว้ตั้งแต่วันนี้ · มีเพดานเวลา · ไม่วางงานลงเวลาที่ผ่านไปแล้ว
 const PLAN_TAIL_AUTOFILL_TYPES = ['polish'];
 const PLAN_TAIL_AUTOFILL_MIN = 10;
-function autoFillOtTails() {
-  if (!canEditPlan()) return false;
+// force = เรียกจากตัวบันทึกอัตโนมัติ (planPullNowNow) — ทำได้ทุกเครื่องที่ล็อกอิน เหมือนดึงงานมาเริ่มตอนนี้
+// dryRun = แค่ตรวจว่ามีช่องให้เติมไหม (ไม่แก้แผน)
+//   เดิมเติมแค่ตอนโหลดข้อมูลบนเครื่องที่แก้แผนได้ และไม่บันทึกขึ้นระบบ — เครื่องช่าง/เครื่องที่โหลดก่อนล็อกอิน
+//   จึงยังเห็นช่องว่าง (เจอจริง 21 ธ.ค. 69: ขัด Roll OT ถึง 23:00 งานจบ 19:10 แต่ GS 4"x2" Forming ของวันที่ 22 ไม่ถูกดึงมา)
+function autoFillOtTails(force, dryRun) {
+  if (!force && !canEditPlan()) return false;
   const today = dailyTodayIso(), nowKey = today + ' ' + nowHHMM();
   const deadline = Date.now() + 150;
   let any = false;
@@ -15793,8 +15797,9 @@ function autoFillOtTails() {
       const { tail, moves } = planPullForwardPlan(wt, d, k, caps, {});
       if (!tail || !moves.length || tail.freeMinutes < PLAN_TAIL_AUTOFILL_MIN) return;
       if (tail.date + ' ' + tail.time < nowKey) return;
-      applyPlanPullForward(wt, k, moves);
       any = true;
+      if (dryRun) return;
+      applyPlanPullForward(wt, k, moves);
     }));
   });
   return any;
@@ -17428,7 +17433,7 @@ function planPullNowKick(delayMs) {
   if (typeof cloudSyncReady === 'undefined' || !cloudSyncReady || EMBED_VIEW || !currentUser) return;
   if (planPullNowTimer) return;
   let has = false;
-  try { has = PLAN_PULL_NOW_TYPES.some(wt => planEarlyDoneMoves(wt).length > 0 || !!planPullNowWork(wt)); } catch (e) { has = false; }
+  try { has = PLAN_PULL_NOW_TYPES.some(wt => planEarlyDoneMoves(wt).length > 0 || !!planPullNowWork(wt)) || autoFillOtTails(true, true); } catch (e) { has = false; }
   if (!has) return;
   const wait = delayMs != null ? delayMs : 1500 + Math.floor(Math.random() * 4000);
   planPullNowTimer = setTimeout(() => { planPullNowTimer = null; planPullNowNow(); }, wait);
@@ -17447,7 +17452,10 @@ function planPullNowNow() {
       withPlanLane(w.lane, () => { applyPlanPullForward(wt, w.shift, w.moves); planPullNowCloseUp(wt, w.today); });
       done.push(w);
     });
-    if (!done.length && !early) return 'noop';
+    // เวลา OT ท้ายวันที่ยังว่าง → ดึงงานวันถัดไปมาเติม แล้วบันทึกขึ้นระบบ (ให้ทุกเครื่องเห็นเหมือนกัน)
+    let otFill = false;
+    try { otFill = autoFillOtTails(true); if (otFill) autoFixPlanSequencing(); } catch (e) { otFill = false; }
+    if (!done.length && !early && !otFill) return 'noop';
     persistState();
     if (currentPage === 'plan') renderCurrentPlanView();
     if (currentPage === 'daily') renderDailyTasks();
