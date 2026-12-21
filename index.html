@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-21.4';
+const APP_BUILD = '2026-12-21.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -17378,6 +17378,7 @@ function maybePullWorkIntoFreeTail(workType, dateIso, shiftKey, otCaps) {
 // ทำได้จริง = ชุด Roll อยู่สถานะรอขัดแล้ว (ชุดที่ยังใช้งานบนเครื่อง/ยังไม่ได้แต่ง ขัดไม่ได้ ข้ามไป)
 //   ชุด SQ = งานแต่งของชุดนั้นจบครบแล้ว
 const PLAN_PULL_NOW_TYPES = ['polish'];
+const PLAN_EARLY_FIT_TYPES = () => Object.keys(PLAN_WORKTYPE_META).filter(wt => !PLAN_PULL_NOW_TYPES.includes(wt));
 const PLAN_PULL_NOW_MIN_GAP = 10;   // งานถัดไปเริ่มในอีกไม่ถึง 10 นาทีอยู่แล้ว ไม่ต้องย้าย
 function planPullNowSetReady(t) {
   if (!t || t.otherWork) return true;
@@ -17497,19 +17498,65 @@ function planEarlyDoneMoves(workType) {
     const probe = { ...t, date: toISODate(s), startTime: hhmmOfDate(s) };
     const adv = advanceToShiftWindow(planTaskSchedShift(probe), probe.date, probe.startTime, t.otCapMinutesByShift || {}, t.workType);
     if (taskDisplayDate({ ...probe, date: adv.date, startTime: adv.time }) === taskDisplayDate(probe)) { probe.date = adv.date; probe.startTime = adv.time; }
-    const e = new Date(Math.max(Math.ceil(endMs / 60000) * 60000,
+    // ประเภทอื่นนอกจากขัด Roll (ผู้ใช้ขอ 21 ธ.ค. 69) — ไม่ย้ายข้ามวัน: กดเริ่มไว้ตั้งแต่วันก่อน (เจอจริง SQ GI 2"x2" กดเริ่ม 19 ธ.ค.
+    //   แต่ทำจบ 21 ธ.ค. 08:50) ให้เริ่มที่ต้นกะของวันตามแผนแทน
+    const fitOnly = !PLAN_PULL_NOW_TYPES.includes(workType);
+    if (fitOnly && taskDisplayDate(probe) !== planDay) {
+      if (taskDisplayDate(probe) > planDay) return;
+      const a0 = advanceToShiftWindow(planTaskSchedShift(t), planDay, '00:00', t.otCapMinutesByShift || {}, t.workType);
+      if (!a0 || a0.date !== planDay || taskDisplayDate({ ...t, date: a0.date, startTime: a0.time }) !== planDay) return;
+      probe.date = a0.date; probe.startTime = a0.time;
+    }
+    const e = new Date(Math.max((fitOnly ? Math.floor : Math.ceil)(endMs / 60000) * 60000,   // ประเภทอื่น ปัดลงเหมือนเวลาจบจริงที่การ์ด/ตัวต่อคิวใช้
       parseISODate(probe.date).getTime() + (hhmmToMinOfDay(probe.startTime) + 1) * 60000));
     const endDate = toISODate(e), endTime = hhmmOfDate(e);
     const movesDay = taskDisplayDate(probe) < planDay;
     const spills = (t.endDate || t.date) > endDate;                  // ช่วงตามแผนล้นไปวันหลังวันที่จบจริง
-    if (!movesDay && !spills) return;
+    if (!movesDay && !spills && !fitOnly) return;
     if (t.date === probe.date && t.startTime === probe.startTime && t.endDate === endDate && t.endTime === endTime) return;
     out.push({ id: t.id, date: probe.date, time: probe.startTime, endDate, endTime, from: planDay, to: taskDisplayDate(probe) });
   });
   return out;
 }
-function planApplyEarlyDone(moves) {
+// หลังย้ายใบที่จบเร็วไปอยู่ช่วงที่ทำจริง — งานที่ยังไม่ได้ทำต่อจากใบนั้น ดึงมาเริ่มต่อเวลาจบจริง (ผู้ใช้ขอ 21 ธ.ค. 69)
+//   ใบแรกที่ยังไม่ได้ทำถัดจากใบนั้นในคิว + ใบถัดๆ ไปที่เดิมวางต่อกันสนิท · เจอใบที่เริ่ม/ทำแล้ว หรือช่องว่างที่ตั้งใจเว้น = หยุด
+//   before = Map id → ค่าก่อนย้าย ({date, startTime, endDate, endTime})
+function planChainAfterEarlyDone(moves, before) {
+  const keyOf = x => { const b = before.get(x.id) || x; return b.date + ' ' + b.startTime; };
+  let moved = 0;
+  moves.slice().sort((a, b) => (a.endDate + ' ' + a.endTime).localeCompare(b.endDate + ' ' + b.endTime)).forEach(mv => {
+    const t = planTasks.find(x => x.id === mv.id);
+    if (!t) return;
+    const tKey = t.date + ' ' + t.startTime;
+    const after = planTasks
+      .filter(x => x.id !== t.id && x.workType === t.workType && planSameLane(x, t) && x.startTime && x.startTime !== '—' && x.totalTime)
+      .filter(x => keyOf(x) > tKey)
+      .sort((a, b) => keyOf(a).localeCompare(keyOf(b)) || (a.id < b.id ? -1 : 1));
+    const chain = [];
+    for (const x of after) {
+      if (planTaskProgressState(x) !== 'wait' || taskDisplayDate(x) < dailyTodayIso()) break;
+      if (chain.length) {
+        const p = chain[chain.length - 1], pb = before.get(p.id) || p, xb = before.get(x.id) || x;
+        const cont = nextValidPlanContinuePoint(planScheduleShiftFor(p.workType, p.shift), pb.endDate || pb.date, pb.endTime, p.otCapMinutesByShift, p.workType);
+        if (xb.date + ' ' + xb.startTime !== cont.date + ' ' + cont.time) break;
+      }
+      chain.push(x);
+    }
+    if (!chain.length) return;
+    // จุดต่อ = เวลาจบจริง (ตัวเดียวกับที่ autoFixPlanSequencing ใช้ — ไม่งั้นต่างกัน 1 นาทีแล้วเกิดช่องว่าง)
+    const le = planTaskLiveEnd(t) || { date: t.endDate || t.date, time: t.endTime };
+    const end = nextValidPlanContinuePoint(planScheduleShiftFor(t.workType, t.shift), le.date, le.time, t.otCapMinutesByShift, t.workType);
+    if (keyOf(chain[0]) <= end.date + ' ' + end.time) return;   // ดึงขึ้นเท่านั้น ไม่ดันออก
+    const saved = { date: t.endDate, time: t.endTime };
+    t.endDate = le.date; t.endTime = le.time;   // ให้ rechain ต่อจากเวลาจบจริง แล้วคืนค่าเดิม
+    moved += rechainPlanTasksAfter(t.id, [t.id].concat(chain.map(x => x.id)));
+    t.endDate = saved.date; t.endTime = saved.time;
+  });
+  return moved;
+}
+function planApplyEarlyDone(moves, chain) {
   if (!moves.length) return 0;
+  const before = new Map(planTasks.map(t => [t.id, { date: t.date, startTime: t.startTime, endDate: t.endDate, endTime: t.endTime }]));
   const beforeDays = new Map(planTasks.map(t => [t.id, taskDisplayDate(t)]));
   moves.forEach(mv => {
     const t = planTasks.find(x => x.id === mv.id);
@@ -17519,6 +17566,7 @@ function planApplyEarlyDone(moves) {
     t.endFitActual = true;
   });
   syncPlanProgressAfterMove(beforeDays);
+  if (chain) planChainAfterEarlyDone(moves, before);
   return moves.length;
 }
 let planPullNowTimer = null;
@@ -17526,7 +17574,8 @@ function planPullNowKick(delayMs) {
   if (typeof cloudSyncReady === 'undefined' || !cloudSyncReady || EMBED_VIEW || !currentUser) return;
   if (planPullNowTimer) return;
   let has = false;
-  try { has = PLAN_PULL_NOW_TYPES.some(wt => planEarlyDoneMoves(wt).length > 0 || !!planPullNowWork(wt)) || autoFillOtTails(true, true); } catch (e) { has = false; }
+  try { has = PLAN_PULL_NOW_TYPES.some(wt => planEarlyDoneMoves(wt).length > 0 || !!planPullNowWork(wt)) || autoFillOtTails(true, true)
+    || PLAN_EARLY_FIT_TYPES().some(wt => planEarlyDoneMoves(wt).length > 0); } catch (e) { has = false; }
   if (!has) return;
   const wait = delayMs != null ? delayMs : 1500 + Math.floor(Math.random() * 4000);
   planPullNowTimer = setTimeout(() => { planPullNowTimer = null; planPullNowNow(); }, wait);
@@ -17545,6 +17594,9 @@ function planPullNowNow() {
       withPlanLane(w.lane, () => { applyPlanPullForward(wt, w.shift, w.moves); planPullNowCloseUp(wt, w.today); });
       done.push(w);
     });
+    // ประเภทอื่น (CNC / Roll SQ / ใบเลื่อย / มีด) — ใบที่จบเร็วกว่าแผน ช่วงตามแผน = ช่วงที่ทำจริง แล้วดึงงานที่ยังไม่ทำมาต่อเวลาจบจริง
+    PLAN_EARLY_FIT_TYPES().forEach(wt => { early += planApplyEarlyDone(planEarlyDoneMoves(wt), true); });
+    if (early) { autoFixPlanSequencing(); mergeAdjacentPlanTasks(); }
     // เวลา OT ท้ายวันที่ยังว่าง → ดึงงานวันถัดไปมาเติม แล้วบันทึกขึ้นระบบ (ให้ทุกเครื่องเห็นเหมือนกัน)
     let otFill = false;
     try { otFill = autoFillOtTails(true); if (otFill) autoFixPlanSequencing(); } catch (e) { otFill = false; }
