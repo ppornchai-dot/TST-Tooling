@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-22.1';
+const APP_BUILD = '2026-12-22.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4292,7 +4292,8 @@ function toolingCalendarCardHtml(kind) {
     }).join('');
     // กรอบแยกแต่ละเครื่อง — ใบเลื่อยที่ซ้อนหลายแถวของเครื่องเดียวกันจะอยู่ในกรอบเดียว ไม่ปนกับเครื่องถัดไป
     return `<div style="display:grid;${cols}gap:2px;align-items:center;margin-bottom:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-panel);">
-      <div><span style="font-size:12px;font-weight:800;padding:2px 10px;border-radius:6px;background:var(--accent);color:#fff;">${escapeHtmlAttr(mc === 'ไม่ทราบเครื่อง' ? mc : 'เครื่อง ' + mc)}</span></div>
+      <div style="align-self:stretch;display:flex;align-items:center;justify-content:center;text-align:center;min-height:22px;margin-right:4px;font-size:12px;font-weight:800;padding:2px 6px;border-radius:6px;background:var(--accent);color:#fff;"
+           title="${escapeHtmlAttr(mc === 'ไม่ทราบเครื่อง' ? mc : 'เครื่อง ' + mc)}">${escapeHtmlAttr(mc === 'ไม่ทราบเครื่อง' ? mc : 'เครื่อง ' + mc)}</div>
       <div style="grid-column:2 / -1;display:grid;${dayCols}gap:2px;min-height:22px;">
         ${bars || '<div style="grid-column:1 / -1;font-size:10px;color:var(--text-3);">—</div>'}
       </div>
