@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-22.2';
+const APP_BUILD = '2026-12-22.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8618,7 +8618,9 @@ function planAutoTaskAtQueueEnd(workType, rollSet, rollIds, rolls, minutesList, 
       date = adv.date; startTime = adv.time; caps = capsFor(date);
     }
   }
-  const common = { workType, rollSet, rollColor: rollColor || null, otCapMinutesByShift: caps, workerId: null, autoFromProd: true };
+  const common = { workType, rollSet, rollColor: rollColor || null, otCapMinutesByShift: caps, workerId: null, autoFromProd: true,
+    // เวลาถอดจากเครื่อง — งานนี้เริ่มก่อนเวลานี้ไม่ได้ (ตัวจัดคิวห้ามดึงย้อนไปก่อนถอด · ผู้ใช้ขอ 22 ธ.ค. 69)
+    ...(typeof fromNow === 'string' ? { notBefore: fromNow } : {}) };
   const groups = splitPlanDataAcrossDays(base(), rolls, workType, listOv);
   const seqBefore = planTaskSeq;
   if (groups) {
@@ -15635,9 +15637,41 @@ function planGapCloseTarget(t, targetDate, targetTime) {
   if (k < dailyTodayIso() + ' ' + nowHHMM()) return null;
   return k < t.date + ' ' + t.startTime ? adv : null;
 }
+// เวลาเร็วสุดที่งานที่ระบบวางเองจากการถอด (SQ/ใบเลื่อย) เริ่มได้ = เวลาถอดจากเครื่อง → { date, time } หรือ null
+//   งานเก่าที่ยังไม่มีช่อง notBefore อ่านจากเวลาถอดที่จดไว้ที่ Roll/ใบ (autoPlanFor) — ถ้าเวลานั้นไม่เลยเวลาจบตามแผนของงาน
+function planTaskNotBefore(t) {
+  if (!t || !t.autoFromProd || planTaskProgressState(t) !== 'wait') return null;
+  let iso = t.notBefore || null;
+  if (!iso) {
+    const pool = t.workType === 'saw' ? ((toolingData || {}).saw || [])
+      : t.workType === 'sq' ? getMatchingRollsForPlan(t.rollSet, t.rollColor) : [];
+    (t.rollIds || []).forEach(i => { const r = pool[Number(i)]; if (r && r.autoPlanFor && (!iso || r.autoPlanFor > iso)) iso = r.autoPlanFor; });
+  }
+  const d = iso ? new Date(iso) : null;
+  if (!d || isNaN(d)) return null;
+  const at = { date: toISODate(d), time: planHHMMOfMs(d.getTime()) };
+  if (!t.notBefore && at.date + ' ' + at.time > (t.endDate || t.date) + ' ' + t.endTime) return null;
+  return at;
+}
+// จุดต่อที่อยู่ในอดีต → เลื่อนมาเป็น "ตอนนี้" (ผู้ใช้ขอ 22 ธ.ค. 69: งานก่อนหน้าจบ/ควรจบก่อนเวลาปัจจุบัน
+//   SQ ที่เพิ่งถอดต้องวางเริ่มตอนนี้ ไม่ใช่ย้อนไปเวลาที่ผ่านไปแล้ว) · ตกช่วงพัก/นอกกะ เลื่อนไปต้นช่วงทำงานถัดไป
+function planNotPastPoint(t, date, time) {
+  const today = dailyTodayIso(), now = nowHHMM();
+  if (!date || !time || date + ' ' + time >= today + ' ' + now) return { date, time };
+  const sched = planScheduleShiftFor(t.workType, t.shift);
+  const caps = t.otCapMinutesByShift || {};
+  const adv = advanceToShiftWindow(sched, today, now, caps, t.workType);
+  if (!adv || !adv.date || !adv.time) return { date, time };
+  let at = adv.time;
+  const st = initPlanCursorState(adv.date, at, sched, caps);
+  const sm = /^(\d{1,2}):(\d{2})/.exec(at || '');
+  if (st && sm && st.cursor > (+sm[1]) * 60 + (+sm[2]) && st.cursor < 1440) at = planMinToHHMM(st.cursor);
+  return { date: adv.date, time: at };
+}
 function planFollowActualTarget(t, targetDate, targetTime) {
-  const adv = advanceToShiftWindow(planScheduleShiftFor(t.workType, t.shift), targetDate, targetTime, t.otCapMinutesByShift || {}, t.workType);
-  if (!adv || !adv.date || !adv.time) return null;
+  const adv0 = advanceToShiftWindow(planScheduleShiftFor(t.workType, t.shift), targetDate, targetTime, t.otCapMinutesByShift || {}, t.workType);
+  if (!adv0 || !adv0.date || !adv0.time) return null;
+  const adv = planNotPastPoint(t, adv0.date, adv0.time);
   return adv.date + ' ' + adv.time < t.date + ' ' + t.startTime ? adv : null;
 }
 function autoFixPlanSequencing() {
@@ -15712,6 +15746,12 @@ function autoFixPlanSequencing() {
         const prevEnd = liveEnd || planTaskDoneEarlyEnd(prev) || { date: prev.endDate, time: prev.endTime };
         const target = nextValidPlanContinuePoint(schedPrev, prevEnd.date, prevEnd.time, prev.otCapMinutesByShift, prev.workType);
         let targetDate = target.date, targetTime = target.time;
+        // งานที่ระบบวางจากการถอด ห้ามเริ่มก่อนเวลาถอด (งานก่อนหน้าจบ/ควรจบไปแล้ว ก็เริ่มที่เวลาถอด ไม่ย้อนไปก่อนนั้น · ผู้ใช้ขอ 22 ธ.ค. 69)
+        const nb = planTaskNotBefore(cur);
+        if (nb && nb.date + ' ' + nb.time > targetDate + ' ' + targetTime) {
+          const adv = advanceToShiftWindow(planScheduleShiftFor(cur.workType, cur.shift), nb.date, nb.time, cur.otCapMinutesByShift || {}, cur.workType);
+          if (adv && adv.date && adv.time) { targetDate = adv.date; targetTime = adv.time; }
+        }
         // เทียบเป็น "ทับซ้อนจริงไหม" ไม่ใช่แค่ "ต่างจากจุดต่อเนื่องพอดีไหม" — เริ่มพอดี (เท่ากับ) หรือเริ่มทีหลัง (มีช่องว่างที่ตั้งใจเว้นไว้) ถือว่าไม่ทับซ้อน ปล่อยผ่านไม่แก้ให้
         const curKey = cur.date + ' ' + cur.startTime;
         const targetKey = targetDate + ' ' + targetTime;
@@ -17545,7 +17585,9 @@ function planChainAfterEarlyDone(moves, before) {
     }
     if (!chain.length) return;
     // จุดต่อ = เวลาจบจริง (ตัวเดียวกับที่ autoFixPlanSequencing ใช้ — ไม่งั้นต่างกัน 1 นาทีแล้วเกิดช่องว่าง)
-    const le = planTaskLiveEnd(t) || { date: t.endDate || t.date, time: t.endTime };
+    const le0 = planTaskLiveEnd(t) || { date: t.endDate || t.date, time: t.endTime };
+    // จบจริงก่อนตอนนี้ → งานถัดไปเริ่มได้เร็วสุด "ตอนนี้" ไม่ย้อนไปวางในเวลาที่ผ่านไปแล้ว (ผู้ใช้ขอ 22 ธ.ค. 69)
+    const le = planNotPastPoint(chain[0], le0.date, le0.time);
     const end = nextValidPlanContinuePoint(planScheduleShiftFor(t.workType, t.shift), le.date, le.time, t.otCapMinutesByShift, t.workType);
     if (keyOf(chain[0]) <= end.date + ' ' + end.time) return;   // ดึงขึ้นเท่านั้น ไม่ดันออก
     const saved = { date: t.endDate, time: t.endTime };
