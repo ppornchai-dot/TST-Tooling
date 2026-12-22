@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-22.4';
+const APP_BUILD = '2026-12-22.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -10528,7 +10528,7 @@ const MODAL_FORMS = {
       </div>
       <div class="modal-row three">
         <div class="form-group"><label class="form-label">ความหนาใบเลื่อย (mm)</label><input class="form-input" placeholder="เช่น 5.0 mm"></div>
-        <div class="form-group"><label class="form-label">เครื่องผลิต</label><input class="form-input" placeholder="เช่น C5" oninput="sawGrindLockSync()"></div>
+        <div class="form-group"><label class="form-label">เครื่องผลิต</label><input class="form-input" placeholder="เลือก C5 / P1 / P2 / P3 / P4" list="saw-machine-list" oninput="sawGrindLockSync()" onchange="sawGrindLockSync()"><datalist id="saw-machine-list"><option value="C5"><option value="P1"><option value="P2"><option value="P3"><option value="P4"></datalist></div>
         <div class="form-group"><label class="form-label" title="ยอดก่อน 9 พ.ย. 69 — ยอดหลังจากนั้นระบบดึงจากระบบผลิตมาบวกให้เอง อย่ากรอกซ้ำ">ตัดสะสม ยอดตั้งต้น (ตัน)</label><input class="form-input" type="number" placeholder="0" title="ยอดก่อน 9 พ.ย. 69 — ยอดหลังจากนั้นระบบดึงจากระบบผลิตมาบวกให้เอง อย่ากรอกซ้ำ"></div>
       </div>
       <div class="modal-row three">
@@ -10544,7 +10544,7 @@ const MODAL_FORMS = {
       </div>
       <div class="modal-row three">
         <div class="form-group"><label class="form-label">เวลาลับคม (นาที)</label>
-          <input class="form-input" id="f-saw-grind" type="number" step="1" placeholder="เช่น 45">
+          <input class="form-input" id="f-saw-grind" type="number" step="1" placeholder="ใส่ตามเครื่องผลิตให้เอง" readonly style="background:var(--bg-muted, #eef1f5);">
           <div id="f-saw-grind-note" style="font-size:11px;color:var(--text-3);margin-top:4px;line-height:1.5;"></div></div>
       </div>`
   },
@@ -10716,7 +10716,7 @@ function saveModal() {
       else if (f === 'id') rec.id = v || 'SW-NEW';
       else rec[f] = v || '—';
     });
-    if (sawGrindLocked(rec) || !rec.grindTime) rec.grindTime = sawDefaultGrindTime(rec);   // เครื่องที่ล็อคไว้ใช้ค่าของเครื่องเสมอ
+    rec.grindTime = sawDefaultGrindTime(rec);   // ใช้ค่าของเครื่องเสมอ — ไม่มีให้กรอกเอง
     toolingData.saw.push(rec);
     const lastPage = Math.ceil(toolingData.saw.length / PAGE_SIZE);
     pageState.saw = lastPage;
@@ -24861,12 +24861,15 @@ function sawGrindLockSync() {
   const g = document.getElementById('f-saw-grind');
   if (!g) return;
   const mEl = sawFormInputs()[SAW_FORM_FIELDS.indexOf('machine')];
-  const lock = sawDefaultGrindTime({ machine: mEl ? mEl.value : '' });
-  g.readOnly = !!lock;
-  g.style.background = lock ? 'var(--bg-muted, #eef1f5)' : '';
-  if (lock) g.value = lock;
+  // ไม่ให้กรอกเองเลย (ผู้ใช้ขอ 22 ธ.ค. 69) — ยังไม่ได้ใส่เครื่อง/เครื่องที่ไม่มีในตาราง ช่องว่างไว้และบอกเหตุผล
+  const mach = String(mEl ? mEl.value : '').trim();
+  const lock = sawDefaultGrindTime({ machine: mach });
+  g.readOnly = true;
+  g.style.background = 'var(--bg-muted, #eef1f5)';
+  g.value = lock || '';
   const note = document.getElementById('f-saw-grind-note');
-  if (note) note.textContent = lock ? '🔒 ' + SAW_GRIND_LOCK_NOTE : '';
+  if (note) note.textContent = lock ? '🔒 ' + SAW_GRIND_LOCK_NOTE
+    : (mach ? '⚠ เครื่อง ' + mach + ' ไม่มีในตารางเวลาลับคม · ' : 'ใส่เครื่องผลิตแล้วระบบจะใส่เวลาให้ · ') + SAW_GRIND_LOCK_NOTE;
 }
 function sawFormInputs() {
   return Array.from(document.querySelectorAll('#modal-body input, #modal-body select'))
@@ -24927,8 +24930,7 @@ function editSaw(idx) {
         if (f === 'usage') cur.usage = (v || '—') + ' ตัน';
         else cur[f] = v || '—';
       });
-      cur.grindTime = sawGrindLocked(cur) ? sawDefaultGrindTime(cur)
-        : (((document.getElementById('f-saw-grind') || {}).value || '').trim() || sawDefaultGrindTime(cur));
+      cur.grindTime = sawDefaultGrindTime(cur) || cur.grindTime || '';   // ใช้ค่าของเครื่องเสมอ — ไม่มีให้กรอกเอง
       cur.odMin = ((document.getElementById('f-saw-odmin') || {}).value || '').trim();
       cur.odCur = ((document.getElementById('f-saw-odcur') || {}).value || '').trim();
       // ตั้ง/เลิก "มีปัญหา" จากปุ่ม ✏️ ก็ลงประวัติเหมือนกดจากการ์ดบน Dashboard
