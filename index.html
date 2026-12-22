@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-22.3';
+const APP_BUILD = '2026-12-22.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -8540,7 +8540,7 @@ function sawAutoPlanRunNow() {
 function planSawGrindAuto(idx) {
   const scoped = getMatchingRollsForPlan(SAW_PLAN_SET, null);
   const roll = scoped[idx];
-  const minutes = parseFloat((roll || {}).grindTime) || 0;
+  const minutes = parseFloat(sawDefaultGrindTime(roll) || (roll || {}).grindTime) || 0;
   if (!roll || !minutes) return null;
   // ต่อท้ายคิวของเครื่องลับของใบนั้น (เครื่องลับ 1/2 ทำพร้อมกันได้ คิวแยกกัน)
   // เริ่มที่วัน–เวลาปัจจุบัน ถ้าคิวของวันนี้ยังมีงานเลยเวลาตอนนี้ไปแล้วจึงต่อท้ายคิว (ผู้ใช้ขอ 27 พ.ย. 69)
@@ -10528,7 +10528,7 @@ const MODAL_FORMS = {
       </div>
       <div class="modal-row three">
         <div class="form-group"><label class="form-label">ความหนาใบเลื่อย (mm)</label><input class="form-input" placeholder="เช่น 5.0 mm"></div>
-        <div class="form-group"><label class="form-label">เครื่องผลิต</label><input class="form-input" placeholder="เช่น C5"></div>
+        <div class="form-group"><label class="form-label">เครื่องผลิต</label><input class="form-input" placeholder="เช่น C5" oninput="sawGrindLockSync()"></div>
         <div class="form-group"><label class="form-label" title="ยอดก่อน 9 พ.ย. 69 — ยอดหลังจากนั้นระบบดึงจากระบบผลิตมาบวกให้เอง อย่ากรอกซ้ำ">ตัดสะสม ยอดตั้งต้น (ตัน)</label><input class="form-input" type="number" placeholder="0" title="ยอดก่อน 9 พ.ย. 69 — ยอดหลังจากนั้นระบบดึงจากระบบผลิตมาบวกให้เอง อย่ากรอกซ้ำ"></div>
       </div>
       <div class="modal-row three">
@@ -10544,7 +10544,8 @@ const MODAL_FORMS = {
       </div>
       <div class="modal-row three">
         <div class="form-group"><label class="form-label">เวลาลับคม (นาที)</label>
-          <input class="form-input" id="f-saw-grind" type="number" step="1" placeholder="เช่น 45"></div>
+          <input class="form-input" id="f-saw-grind" type="number" step="1" placeholder="เช่น 45">
+          <div id="f-saw-grind-note" style="font-size:11px;color:var(--text-3);margin-top:4px;line-height:1.5;"></div></div>
       </div>`
   },
   slitter: {
@@ -10597,6 +10598,7 @@ function openModal() {
   document.getElementById('modal-overlay').classList.add('open');
   if (currentRegTab === 'roll') populateColorSelect(selectedRollSet, selectedRollColor);
   if (currentRegTab === 'sq') fillSqFormOptions();
+  if (currentRegTab === 'saw') sawGrindLockSync();
 }
 
 function closeModal() {
@@ -10714,7 +10716,7 @@ function saveModal() {
       else if (f === 'id') rec.id = v || 'SW-NEW';
       else rec[f] = v || '—';
     });
-    if (!rec.grindTime) rec.grindTime = sawDefaultGrindTime(rec);   // ไม่กรอกเวลาลับคม — ใช้ค่ามาตรฐานของเครื่อง
+    if (sawGrindLocked(rec) || !rec.grindTime) rec.grindTime = sawDefaultGrindTime(rec);   // เครื่องที่ล็อคไว้ใช้ค่าของเครื่องเสมอ
     toolingData.saw.push(rec);
     const lastPage = Math.ceil(toolingData.saw.length / PAGE_SIZE);
     pageState.saw = lastPage;
@@ -24765,9 +24767,11 @@ function renderSqRegistry(page) {
   renderSqTable(page || pageState.sq || 1);
 }
 
-// เวลาลับคมมาตรฐานตามเครื่องที่ใบเลื่อยใช้ (นาที) — ผู้ใช้กำหนด 23 พ.ย. 69
-// ใบที่ยังไม่กรอกเวลาลับคม ใช้ค่านี้ · ใบที่กรอกไว้แล้วไม่ถูกเขียนทับ
-const SAW_GRIND_MIN_BY_MACHINE = { C5: 45, P1: 50, P2: 40, P3: 40, P4: 55 };
+// เวลาลับคมตามเครื่องที่ใบเลื่อยใช้ (นาที) — ผู้ใช้ล็อคไว้ 22 ธ.ค. 69 (เดิม 23 พ.ย. 69 P2/P3 = 40)
+// ใบของเครื่องเหล่านี้ใช้ค่านี้เสมอ แก้รายใบไม่ได้ · ใบของเครื่องอื่นยังกรอกเองได้
+const SAW_GRIND_MIN_BY_MACHINE = { P4: 55, P1: 50, C5: 45, P2: 35, P3: 35 };
+function sawGrindLocked(r) { return !!sawDefaultGrindTime(r); }
+const SAW_GRIND_LOCK_NOTE = 'ล็อคตามเครื่อง: ' + Object.keys(SAW_GRIND_MIN_BY_MACHINE).map(m => m + ' ' + SAW_GRIND_MIN_BY_MACHINE[m]).join(' · ') + ' นาที';
 function sawDefaultGrindTime(r) {
   const v = SAW_GRIND_MIN_BY_MACHINE[String((r || {}).machine || '').trim().toUpperCase()];
   return v ? String(v) : '';
@@ -24775,9 +24779,12 @@ function sawDefaultGrindTime(r) {
 // เปิดแอป (ได้ข้อมูลจริงจาก cloud แล้ว) โดยคนที่แก้ทะเบียนได้ — เติมเวลาลับคมให้ใบที่ยังว่าง ครั้งเดียวต่อการเปิด
 // ไม่มีใบว่างก็ไม่เขียนอะไร
 function sawFillDefaultGrindTimes() {
-  if (!currentUser || !canEditPlan()) return;
-  const need = r => !String(r.grindTime == null ? '' : r.grindTime).trim() && sawDefaultGrindTime(r);
+  // ใบที่เครื่องถูกล็อคเวลาไว้ ต้องเท่าค่าของเครื่องเสมอ — ปรับในหน่วยความจำให้ทุกคนเห็นตรงกันก่อน
+  // แล้วคนที่แก้ทะเบียนได้จึงบันทึกขึ้นระบบ
+  const need = r => sawDefaultGrindTime(r) && String(r.grindTime == null ? '' : r.grindTime).trim() !== sawDefaultGrindTime(r);
   if (!(toolingData.saw || []).some(need)) return;
+  (toolingData.saw || []).forEach(r => { if (need(r)) r.grindTime = sawDefaultGrindTime(r); });
+  if (!currentUser || !canEditPlan()) return;
   withCloudRetry(() => {
     let n = 0;
     (toolingData.saw || []).forEach(r => { if (need(r)) { r.grindTime = sawDefaultGrindTime(r); n++; } });
@@ -24790,6 +24797,9 @@ function sawFillDefaultGrindTimes() {
 // ทะเบียนใบเลื่อยยังไม่มีฟอร์มแก้ไขรายตัว (ปุ่มท้ายแถวเป็น "ดู" ที่ยังไม่ได้ทำ)
 // ถ้าไม่ให้แก้ตรงนี้ ใบที่ลงทะเบียนไว้แล้วจะกรอกเวลาไม่ได้เลย แล้วเอาไปวางแผนไม่ได้
 function sawGrindTimeCellHtml(r) {
+  if (sawGrindLocked(r)) {
+    return `<span title="${escapeHtmlAttr(SAW_GRIND_LOCK_NOTE)}" style="font-size:12px;font-weight:700;color:var(--text-1);white-space:nowrap;">${escapeHtmlAttr(sawDefaultGrindTime(r))} 🔒</span>`;
+  }
   const idx = (toolingData.saw || []).indexOf(r);
   const v = String(r.grindTime == null ? '' : r.grindTime).trim();
   return `<input type="number" step="1" min="0" value="${escapeHtmlAttr(v)}" placeholder="—"
@@ -24803,6 +24813,7 @@ function setSawGrindTime(idx, value) {
   withCloudRetry(() => {
     const r = (toolingData.saw || [])[idx];
     if (!r) return;
+    if (sawGrindLocked(r)) { r.grindTime = sawDefaultGrindTime(r); persistState(); renderSawTable(pageState.saw || 1); return; }
     r.grindTime = v;
     persistState();
     renderSawTable(pageState.saw || 1);
@@ -24845,6 +24856,18 @@ function sawOdCellsHtml(r) {
       left != null ? ` <span style="font-size:11px;color:${left <= 10 ? 'var(--amber)' : 'var(--text-3)'};">(เหลือ ${left})</span>` : ''}</td>`;
 }
 
+// ฟอร์มใบเลื่อย — เครื่องที่ล็อคเวลาไว้ ช่องเวลาลับคมเติมค่าของเครื่องให้และแก้ไม่ได้
+function sawGrindLockSync() {
+  const g = document.getElementById('f-saw-grind');
+  if (!g) return;
+  const mEl = sawFormInputs()[SAW_FORM_FIELDS.indexOf('machine')];
+  const lock = sawDefaultGrindTime({ machine: mEl ? mEl.value : '' });
+  g.readOnly = !!lock;
+  g.style.background = lock ? 'var(--bg-muted, #eef1f5)' : '';
+  if (lock) g.value = lock;
+  const note = document.getElementById('f-saw-grind-note');
+  if (note) note.textContent = lock ? '🔒 ' + SAW_GRIND_LOCK_NOTE : '';
+}
 function sawFormInputs() {
   return Array.from(document.querySelectorAll('#modal-body input, #modal-body select'))
     .filter(el => el.id !== 'f-saw-grind' && el.id !== 'f-saw-odmin' && el.id !== 'f-saw-odcur');
@@ -24874,6 +24897,7 @@ function editSaw(idx) {
   });
   const g = document.getElementById('f-saw-grind');
   if (g) g.value = r.grindTime == null ? '' : String(r.grindTime);
+  sawGrindLockSync();
   const om = document.getElementById('f-saw-odmin');
   if (om) om.value = r.odMin == null ? '' : String(r.odMin);
   const oc = document.getElementById('f-saw-odcur');
@@ -24903,7 +24927,8 @@ function editSaw(idx) {
         if (f === 'usage') cur.usage = (v || '—') + ' ตัน';
         else cur[f] = v || '—';
       });
-      cur.grindTime = ((document.getElementById('f-saw-grind') || {}).value || '').trim() || sawDefaultGrindTime(cur);
+      cur.grindTime = sawGrindLocked(cur) ? sawDefaultGrindTime(cur)
+        : (((document.getElementById('f-saw-grind') || {}).value || '').trim() || sawDefaultGrindTime(cur));
       cur.odMin = ((document.getElementById('f-saw-odmin') || {}).value || '').trim();
       cur.odCur = ((document.getElementById('f-saw-odcur') || {}).value || '').trim();
       // ตั้ง/เลิก "มีปัญหา" จากปุ่ม ✏️ ก็ลงประวัติเหมือนกดจากการ์ดบน Dashboard
