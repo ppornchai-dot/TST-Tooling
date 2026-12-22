@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-21.6';
+const APP_BUILD = '2026-12-22.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -12026,7 +12026,7 @@ function renderPlanDayTaskDetailRow(t, colspan, interactive, lockReason, flat) {
       // ใช้ตัวจัดรูปแบบเดียวกับหน้าประวัติการทำงาน (odCompareHtml) ให้อ่านได้เหมือนกันทั้งสองหน้า
       const measuredSizeLine = (interactive && isFirstRow && !isBreak && pieceEntry.measuredSize)
         ? odCompareHtml(pieceEntry.measuredSize, pieceEntry.registryDiameter, t.rollSet,
-            pieceEntry.odStandard || (p.roll || {}).diameterStd || null) : '';
+            pieceEntry.odStandard || (p.roll || {}).diameterStd || null, pieceExpiryOdOf(p.roll) || null) : '';
       // เหตุผลที่พักงานชิ้นนี้ (กด "⏸ พักงาน") — โชว์แค่แถวแรกของชิ้นนั้น จนกว่าจะกดทำต่อ
       const pauseReasonLine = (isFirstRow && !isBreak && pieceEntry.status === 'paused' && pieceEntry.pauseReason)
         ? `<div class="muted" style="font-size:11px;font-weight:400;color:var(--amber);">⏸ พักงาน: ${escapeHtmlAttr(pieceEntry.pauseReason)}${pieceEntry.pausedAt ? ` (${escapeHtmlAttr(pieceEntry.pausedAt)})` : ''}</div>` : '';
@@ -21340,15 +21340,35 @@ function rollLifeNum(v) {
 // ผลต่างที่ได้จึงไม่ใช่การสึกจากของใหม่จริง (บางชิ้นออกมาเป็นบวกทั้งที่แต่งให้เล็กลง)
 // Roll ถูกแต่งให้เล็กลงเป็นเรื่องปกติ ผลต่างที่ติดลบจึงไม่ทำสีเตือน — เตือนเฉพาะตอนเล็กกว่า OD เล็กสุด
 // หรือใหญ่กว่ามาตรฐาน (ผิดปกติ น่าจะกรอกผิดหรือวัดผิด)
-function odCompareHtml(measuredSize, registryDiameter, setName, odStandard) {
+// odExpiry = Ø หมดอายุของ Roll/ใบตัวนั้น (ทะเบียน) — เทียบว่าวัดได้แล้วเหลืออีกกี่ มม. ก่อนหมดอายุ (ผู้ใช้ขอ 22 ธ.ค. 69)
+function odCompareHtml(measuredSize, registryDiameter, setName, odStandard, odExpiry) {
   const measured = rollLifeNum(measuredSize);
   const fmtOD = n => 'Ø' + (Math.round(n * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 });
   const rawMeasured = String(measuredSize == null ? '' : measuredSize).trim();
-  const measuredText = measured != null ? fmtOD(measured) : (rawMeasured.startsWith('Ø') ? rawMeasured : 'Ø' + rawMeasured);
+  // ค่าที่ไม่ใช่ตัวเลข (เช่น ช่างกรอก "OD หมดอายุ") ไม่เติม Ø ข้างหน้า
+  const measuredText = measured != null ? fmtOD(measured)
+    : (rawMeasured.startsWith('Ø') || !/\d/.test(rawMeasured) ? rawMeasured : 'Ø' + rawMeasured);
   if (!rawMeasured) return '';
 
   const spec = rollLifeSpec[setName] || {};
-  const specNew = rollLifeNum(spec.newOD), minOD = rollLifeNum(spec.minOD);
+  const ownMin = rollLifeNum(odExpiry);
+  const specNew = rollLifeNum(spec.newOD), minOD = ownMin != null ? ownMin : rollLifeNum(spec.minOD);
+  // ส่วน "เทียบ Ø หมดอายุ" — ต่อท้ายทุกแบบ (มี/ไม่มี Ø เริ่มต้น)
+  const expiryHtml = (() => {
+    if (minOD == null) return '';
+    const minTxt = escapeHtmlAttr(fmtOD(minOD));
+    if (measured == null) {
+      return /หมดอายุ/.test(rawMeasured)
+        ? `<span style="color:var(--red);font-weight:700;" title="Ø หมดอายุของ Roll ตัวนี้ในทะเบียน">(เกณฑ์ ${minTxt})</span>` : '';
+    }
+    const left = Math.round((measured - minOD) * 100) / 100;
+    if (left <= 0) {
+      return `<span style="color:var(--red);font-weight:700;" title="วัดได้เท่ากับหรือเล็กกว่า Ø หมดอายุ — ต้องเปลี่ยนลูกใหม่">· ⛔ ถึง Ø หมดอายุ ${minTxt}${left < 0 ? ' (ต่ำกว่า ' + escapeHtmlAttr(Math.abs(left).toLocaleString(undefined, { maximumFractionDigits: 2 })) + ')' : ''}</span>`;
+    }
+    // เกณฑ์ใกล้หมดอายุเดียวกับหน้าอายุ Tooling: Roll SQ / ใบเลื่อย 10 มม. · Roll 5 มม.
+    const near = left <= ((isSqPlanSet(setName) || isSawPlanSet(setName)) ? 10 : rollOdWarnMm());
+    return `<span style="color:${near ? 'var(--red)' : 'var(--green)'};font-weight:700;" title="${escapeHtmlAttr('เหลืออีก ' + left.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' มม. ก่อนถึง Ø หมดอายุ ' + fmtOD(minOD))}">· หมดอายุ ${minTxt} เหลือ ${escapeHtmlAttr(left.toLocaleString(undefined, { maximumFractionDigits: 2 }))}</span>`;
+  })();
   const reg = rollLifeNum(registryDiameter);
   const rollStd = rollLifeNum(odStandard);
   const std = rollStd != null ? rollStd : (specNew != null ? specNew : reg);
@@ -21360,18 +21380,17 @@ function odCompareHtml(measuredSize, registryDiameter, setName, odStandard) {
       : 'เส้นผ่านศูนย์กลางในทะเบียน Tooling ที่บันทึกไว้ตอนกดจบงาน — ยังไม่มี Ø เริ่มต้นของ Roll ตัวนี้');
 
   if (std == null || measured == null) {
-    return `<div class="muted" style="font-size:11px;font-weight:400;">วัดได้ ${escapeHtmlAttr(measuredText)}</div>`;
+    return `<div class="muted" style="font-size:11px;font-weight:400;">วัดได้ ${escapeHtmlAttr(measuredText)} ${expiryHtml}</div>`;
   }
   const diff = Math.round((measured - std) * 100) / 100;
   const diffColor = diff > 0 ? 'var(--amber)' : 'var(--text-3)';
   const diffText = (diff > 0 ? '+' : diff < 0 ? '−' : '±') + Math.abs(diff).toLocaleString(undefined, { maximumFractionDigits: 2 });
-  const belowMin = minOD != null && measured < minOD;
   return `<div class="muted" style="font-size:11px;font-weight:400;line-height:1.5;">
     <span title="${escapeHtmlAttr(stdTitle)}">${stdLabel} ${escapeHtmlAttr(fmtOD(std))}</span>
     <span style="opacity:.6;">→</span>
     <span style="font-weight:700;color:var(--text-2);" title="ขนาดที่วัดได้จริงหลังแต่ง/ขัด">วัดได้ ${escapeHtmlAttr(measuredText)}</span>
     <span style="font-weight:700;color:${diffColor};" title="${escapeHtmlAttr('ผลต่างจาก' + stdLabel + ' ' + fmtOD(std) + (diff > 0 ? ' — ใหญ่กว่าขนาดเริ่มต้น ตรวจสอบค่าที่กรอก' : ''))}">${escapeHtmlAttr(diffText)}</span>
-    ${belowMin ? `<span style="color:var(--red);font-weight:700;" title="เล็กกว่า OD เล็กสุดที่กำหนดไว้สำหรับชุดนี้">· ต่ำกว่าเกณฑ์ ${escapeHtmlAttr(fmtOD(minOD))}</span>` : ''}
+    ${expiryHtml}
   </div>`;
 }
 
@@ -26482,6 +26501,12 @@ function isSawRecord(r) {
   return !!r && !isSqPieceRecord(r) && (Object.prototype.hasOwnProperty.call(r, 'kerf')
     || Object.prototype.hasOwnProperty.call(r, 'toothHeight'));
 }
+// Ø หมดอายุของชิ้น — Roll SQ / ใบเลื่อย ใช้ odMin · Roll ใช้ diameterMin หรือเกณฑ์ของชุด
+function pieceExpiryOdOf(r) {
+  if (!r) return '';
+  if (isSqPieceRecord(r) || isSawRecord(r)) return String(r.odMin || '').replace('—', '').trim();
+  return rollMinDiameterInfo(r).text || '';
+}
 function pieceStdOdOf(r) {
   if (!r) return '';
   if (isSqPieceRecord(r)) return String(r.odStd || '').trim();
@@ -28277,6 +28302,7 @@ function collectHistoryRecords() {
           // (บันทึกเก่าก่อนมีช่องนี้) ก็อ่านจากทะเบียนตัวปัจจุบันแทน
           odStandard: entry.odStandard || (roll ? String(roll.diameterStd || '').trim() || null : null),
           rollSetName: t.rollSet || null,
+          odExpiry: roll ? pieceExpiryOdOf(roll) || null : null,
           // ลับคมใบเลื่อย: เครื่องลับ 1/2 (ผู้ใช้ขอ 26 พ.ย. 69)
           grinder: t.workType === 'saw' ? (sawGrinderNo(roll ? sawMachineOf(roll) : '') || sawTaskGrinder(t) || null) : null,
           // คีย์ชุดสีดิบ — ปฏิทินหน้านี้ใช้หาสีจริงของชุด (rollColorLabelFor/inUseColorDot ต้องใช้คีย์ ไม่ใช่ชื่อไทย)
@@ -28488,7 +28514,7 @@ function openHistoryCalDetail(iso, typeKey, setName, colorKey, grinder) {
       <td style="white-space:nowrap;font-weight:700;color:${actColor};">${escapeHtmlAttr(minText(act))}</td>
       <td class="muted" style="white-space:nowrap;">${r.minutes != null ? escapeHtmlAttr(minText(r.minutes)) : '—'}</td>
       ${showOd ? `<td>${r.measuredSize
-        ? odCompareHtml(r.measuredSize, r.registryDiameter, r.rollSetName, r.odStandard)
+        ? odCompareHtml(r.measuredSize, r.registryDiameter, r.rollSetName, r.odStandard, r.odExpiry)
         : '<span class="muted" style="font-size:11px;">ยังไม่ได้บันทึกขนาด</span>'}</td>` : ''}
       <td class="muted">${escapeHtmlAttr(r.who)}</td>
     </tr>`;
@@ -28786,7 +28812,7 @@ function renderHistory() {
       <td>${escapeHtmlAttr(r.tooling)}</td>
       ${showMc ? `<td class="muted" style="white-space:nowrap;">${escapeHtmlAttr(r.machine || '—')}</td>` : ''}
       <td>${escapeHtmlAttr(r.detail)}${r.sawThick ? ` <span style="font-size:11px;font-weight:800;padding:0 7px;border-radius:99px;white-space:nowrap;
-        background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${sawInspectHistHtml(r)}${r.measuredSize ? odCompareHtml(r.measuredSize, r.registryDiameter, r.rollSetName, r.odStandard) : ''}</td>
+        background:var(--bg-panel);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border-light);" title="ความหนาใบเลื่อย (mm)">${escapeHtmlAttr(r.sawThick)}</span>` : ''}${sawInspectHistHtml(r)}${r.measuredSize ? odCompareHtml(r.measuredSize, r.registryDiameter, r.rollSetName, r.odStandard, r.odExpiry) : ''}</td>
       <td class="muted">${escapeHtmlAttr(r.who)}</td>
       <td class="muted">${r.minutes != null ? `<div style="font-size:11px;white-space:nowrap;"><span style="color:var(--text-3);font-weight:600;font-size:10.5px;">แผนงาน</span> ${(r.planStart || r.planEnd) ? escapeHtmlAttr(r.planStart || '—') + ' – ' + escapeHtmlAttr(r.planEnd || '—') + ' ' : ''}<span style="color:var(--text-2);font-weight:700;">(${Math.round(r.minutes).toLocaleString()} นาที)</span></div>` : '—'}${(r.startTime || r.endTime) ? `<div style="font-size:11px;white-space:nowrap;"><span style="color:var(--text-3);font-weight:600;font-size:10.5px;">ทำจริง</span> ${escapeHtmlAttr(r.startTime || '—')} – ${escapeHtmlAttr(r.endTime || '—')}${(() => { const mm = actualMinutesBetween(r.startTime, r.endTime); return mm == null ? '' : ` <span style="color:var(--text-2);font-weight:700;">(${mm.toLocaleString()} นาที)</span>`; })()}</div>` : ''}</td>
       <td><span class="chip ${r.resultChip || 'chip-green'}"${r.resultNote ? ` title="${escapeHtmlAttr(r.resultNote)}"` : ''}>${escapeHtmlAttr(r.result)}</span>${
