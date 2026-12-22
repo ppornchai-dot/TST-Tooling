@@ -2625,7 +2625,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-22.5';
+const APP_BUILD = '2026-12-22.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -10511,7 +10511,38 @@ const MODAL_FORMS = {
   },
   saw: {
     title: 'เพิ่มใบเลื่อยใหม่',
+    // ฟอร์มเพิ่มใบใหม่ — เฉพาะช่องที่ต้องใช้ตอนลงทะเบียน เรียงตามที่ผู้ใช้กำหนด 22 ธ.ค. 69
+    // ทุกช่องมี id อ่านด้วย id · เครื่องผลิตระบบใส่ให้ (เครื่องที่เลือกอยู่) · เวลาลับคมใส่ตามเครื่อง
     fields: `
+      <div class="modal-row three">
+        <div class="form-group"><label class="form-label">1. เครื่องผลิต</label>
+          <select class="form-select" id="f-saw-machine" onchange="sawGrindLockSync()">
+            <option value="">— เลือกเครื่อง —</option><option>C5</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option>
+          </select></div>
+        <div class="form-group"><label class="form-label">2. รหัส</label><input class="form-input" id="f-saw-id" placeholder="เช่น 193"></div>
+        <div class="form-group"><label class="form-label" title="OD ตั้งต้นของใบ — ไม่เปลี่ยนตามการลับคม">3. Ø เริ่มต้น (mm)</label>
+          <input class="form-input" id="f-saw-od" type="number" step="0.1" placeholder="เช่น 710"></div>
+      </div>
+      <div class="modal-row three">
+        <div class="form-group"><label class="form-label" title="OD ต่ำสุดที่ยังใช้ได้ — OD ปัจจุบันเท่านี้หรือน้อยกว่า = ถึงอายุ">4. Ø หมดอายุ (mm)</label>
+          <input class="form-input" id="f-saw-odmin" type="number" step="0.1" placeholder="เช่น 620"></div>
+        <div class="form-group"><label class="form-label">5. ความสูงฟัน (mm)</label>
+          <input class="form-input" id="f-saw-toothh" type="number" step="0.01" placeholder="เช่น 5.5"></div>
+        <div class="form-group"><label class="form-label">6. ความหนาใบเลื่อย (mm)</label>
+          <input class="form-input" id="f-saw-kerf" type="number" step="0.01" placeholder="เช่น 5.0"></div>
+      </div>
+      <div class="modal-row three">
+        <div class="form-group"><label class="form-label">7. เวลาลับคมต่อใบ (นาที)</label>
+          <input class="form-input" id="f-saw-grind" type="number" step="1" placeholder="ใส่ตามเครื่องผลิตให้เอง" readonly style="background:var(--bg-muted, #eef1f5);">
+          <div id="f-saw-grind-note" style="font-size:11px;color:var(--text-3);margin-top:4px;line-height:1.5;"></div></div>
+        <div class="form-group"><label class="form-label">8. สถานะ</label>
+          <select class="form-select" id="f-saw-status">
+            <option>พร้อมใช้</option><option>กำลังใช้งาน</option><option>รอลับคม</option>
+            <option>มีปัญหา</option><option>หมดอายุ</option><option>ยกเลิกใช้งาน</option>
+          </select></div>
+      </div>`,
+    // ฟอร์มแก้ไข (ครบทุกช่อง) — editSaw ใช้ตัวนี้
+    editFields: `
       <!-- ช่องที่ไม่มี id อ่านตามลำดับ (SAW_FORM_FIELDS) — ห้ามสลับลำดับช่องพวกนี้
            ช่องที่มี id (f-saw-odmin / f-saw-grind) อ่านด้วย id จึงวางตรงไหนก็ได้ -->
       <div class="modal-row three">
@@ -10704,18 +10735,20 @@ function saveModal() {
     pageState.sq = pos >= 0 ? Math.floor(pos / PAGE_SIZE) + 1 : 1;
     renderSqRegistry(pageState.sq);
   } else if (currentRegTab === 'saw') {
-    // อ่านตามลำดับช่องของฟอร์ม (SAW_FORM_FIELDS) — เพิ่ม/ย้ายช่องแล้วไม่ต้องไล่แก้เลขตำแหน่งอีก
-    const sawVals = sawFormInputs().map(el => el.value.trim());
-    const rec = { grindTime: ((document.getElementById('f-saw-grind') || {}).value || '').trim(),
-      odMin: ((document.getElementById('f-saw-odmin') || {}).value || '').trim(),
-      odCur: ((document.getElementById('f-saw-odcur') || {}).value || '').trim() };
-    SAW_FORM_FIELDS.forEach((f, i) => {
-      const v = sawVals[i] || '';
-      if (f === 'usage') rec.usage = (v || '—') + ' ตัน';
-      else if (f === 'lastService') rec.lastService = v;
-      else if (f === 'id') rec.id = v || 'SW-NEW';
-      else rec[f] = v || '—';
-    });
+    // ฟอร์มเพิ่มใบใหม่ — อ่านด้วย id ทุกช่อง (ช่องที่ไม่มีในฟอร์มเพิ่ม ใส่ค่าว่างตามแบบเดิมของทะเบียน)
+    const gv = id => ((document.getElementById(id) || {}).value || '').trim();
+    const machine = gv('f-saw-machine');
+    const code = gv('f-saw-id');
+    if (!machine) { alert('เลือกเครื่องผลิตก่อน'); return; }
+    if (!code) { alert('ใส่รหัสใบเลื่อยก่อน'); return; }
+    if ((toolingData.saw || []).some(x => String(x.id || '').trim() === code)) { alert('รหัส ' + code + ' มีในทะเบียนแล้ว'); return; }
+    const rec = {
+      machine, id: code,
+      diameter: gv('f-saw-od') || '—', odMin: gv('f-saw-odmin'), odCur: '',
+      toothHeight: gv('f-saw-toothh') || '—', kerf: gv('f-saw-kerf') || '—',
+      status: gv('f-saw-status') || 'พร้อมใช้',
+      teeth: '—', usage: '— ตัน', regrind: '—', lastService: '',
+    };
     rec.grindTime = sawDefaultGrindTime(rec);   // ใช้ค่าของเครื่องเสมอ — ไม่มีให้กรอกเอง
     toolingData.saw.push(rec);
     const lastPage = Math.ceil(toolingData.saw.length / PAGE_SIZE);
@@ -24860,7 +24893,7 @@ function sawOdCellsHtml(r) {
 function sawGrindLockSync() {
   const g = document.getElementById('f-saw-grind');
   if (!g) return;
-  const mEl = sawFormInputs()[SAW_FORM_FIELDS.indexOf('machine')];
+  const mEl = document.getElementById('f-saw-machine') || sawFormInputs()[SAW_FORM_FIELDS.indexOf('machine')];
   // ไม่ให้กรอกเองเลย (ผู้ใช้ขอ 22 ธ.ค. 69) — ยังไม่ได้ใส่เครื่อง/เครื่องที่ไม่มีในตาราง ช่องว่างไว้และบอกเหตุผล
   const mach = String(mEl ? mEl.value : '').trim();
   const lock = sawDefaultGrindTime({ machine: mach });
@@ -24885,7 +24918,7 @@ function editSaw(idx) {
   const r = toolingData.saw[idx];
   if (!r) return;
   document.getElementById('modal-title').textContent = 'แก้ไขใบเลื่อย — ' + (r.id || '');
-  document.getElementById('modal-body').innerHTML = MODAL_FORMS.saw.fields;
+  document.getElementById('modal-body').innerHTML = MODAL_FORMS.saw.editFields;
   const els = sawFormInputs();
   SAW_FORM_FIELDS.forEach((f, i) => {
     const el = els[i];
@@ -25155,11 +25188,11 @@ function goToSawInUse(id) {
 }
 // เพิ่มใบเลื่อย — เลือกเครื่องไว้อยู่ก็กรอกช่อง "เครื่องผลิต" ให้เลย
 function openAddSaw() {
+  currentRegTab = 'saw';
   openModal();
-  if (selectedSawMachine) {
-    const el = sawFormInputs()[SAW_FORM_FIELDS.indexOf('machine')];
-    if (el && !el.value) el.value = selectedSawMachine;
-  }
+  const el = document.getElementById('f-saw-machine');
+  if (el && selectedSawMachine && SAW_GRIND_MIN_BY_MACHINE[selectedSawMachine]) el.value = selectedSawMachine;
+  sawGrindLockSync();
 }
 
 function renderSawMachineList() {
