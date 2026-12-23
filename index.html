@@ -2711,7 +2711,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.7';
+const APP_BUILD = '2026-12-23.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4428,6 +4428,7 @@ function renderInUseToolingTab() {
 function renderDashboardInUseRoll() {
   try { rollAutoFlowKick(); } catch (e) { /* ตรวจไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
   try { planPullNowKick(); } catch (e) { /* ตรวจไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
+  try { sqFormingMismatchCheck(); } catch (e) { /* เทียบไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
   renderInUsePage();   // หน้า "ชุด Roll กำลังใช้งาน" ใช้ข้อมูลชุดเดียวกัน อัปเดตพร้อมกันเสมอ
   // ปุ่มเลือกชุดที่ใช้งาน — เฉพาะ Admin/หัวหน้า ช่างไม่ต้องเห็น (เหมือนสิทธิ์แก้แผนงาน)
   const editBtn = document.getElementById('dash-roll-inuse-edit-btn');
@@ -4539,7 +4540,7 @@ function renderDashboardRollStatusCard(listId, countId, status, emptyText, badge
     const cols = ROLL_MACHINES.concat(extra).map(m => [m, entries.filter(e => (e.machines || []).includes(m))]);
     const none = entries.filter(e => !(e.machines || []).length);
     if (none.length) cols.push(['', none]);
-    el.innerHTML = `<div class="dash-rollinuse-grid" style="display:grid;grid-template-columns:repeat(${cols.length},1fr);gap:16px;">
+    el.innerHTML = sqFormingMismatchBannerHtml() + `<div class="dash-rollinuse-grid" style="display:grid;grid-template-columns:repeat(${cols.length},1fr);gap:16px;">
       ${cols.map(([m, list]) => {
         const sorted = list.slice().sort((a, b) => catRank(a) - catRank(b)
           || String(a.set + a.colorLabel).localeCompare(String(b.set + b.colorLabel), 'th'));
@@ -7240,7 +7241,7 @@ function dashSqInUseCardHtml(sets) {
     // เอาปุ่ม "เลือกชุดที่ใช้งาน" ออกแล้ว — ชุดที่ใช้งานมาจากระบบผลิตโดยตรง ไม่ต้องเลือกเอง
     // (ฟังก์ชัน openSqInUsePicker ยังอยู่ ถ้าจะเอาปุ่มกลับมาแค่ใส่คืนตรงนี้)
     action: prodSqStatusHtml(),
-    extra: prodSqUnmatchedHtml(),
+    extra: sqFormingMismatchBannerHtml() + prodSqUnmatchedHtml(),
   });
 }
 
@@ -7675,6 +7676,88 @@ function showProdChangePopup(kind, events) {
   box.appendChild(el);
 }
 
+// ─── เทียบ Size Roll SQ กับ Size Roll Forming ที่กำลังใช้งานบนเครื่องเดียวกัน (ผู้ใช้ขอ 23 ธ.ค. 69) ───
+// SQ มาจากระบบผลิต (รอบที่ยังเปิดอยู่) · Forming มาจากชุด Roll ที่ตั้ง "กำลังใช้งาน" ไว้ในทะเบียน
+// เครื่องที่ไม่มีข้อมูลฝั่งใดฝั่งหนึ่ง หรือ Forming ผูกหลายเครื่อง (ไม่รู้ว่าอยู่เครื่องไหน) = ไม่เทียบ
+// ขนาดที่ใช้ชุดของอีกขนาด (GI 1.5x1.5 เดินด้วยชุด 2x1) แปลงก่อนเทียบ — เกณฑ์เดียวกับ sqSizeMatchesProd
+function sqFormingMismatches() {
+  if (!prodSqLive || prodSqLive.status !== 'ok' || !Array.isArray(prodSqLive.rounds)) return [];
+  const ALIAS = { 'GI|1.5x1.5': 'GI|2x1', 'GS|1.5x1.5': 'GS|2x1' };
+  const heads = {};
+  sqSets().forEach(set => { if (set[0]) heads[sqSetKey(set[0])] = set[0]; });
+  const forming = {};
+  getRollColorEntriesByStatus('inuse').forEach(e => {
+    if (parseSizeRollName(e.set).category !== 'Forming') return;
+    if ((e.machines || []).length !== 1) return;
+    const k = rollSetFgKey(e.set);
+    if (!k) return;
+    (forming[e.machines[0]] = forming[e.machines[0]] || []).push({ key: k, label: stripSizeRollCategory(e.set) });
+  });
+  const out = [];
+  prodSqLive.rounds.forEach(r => {
+    const mc = String(r.machine || '').trim().toUpperCase();
+    const fm = forming[mc];
+    if (!mc || !fm || !fm.length) return;
+    const head = r.setKey ? heads[r.setKey] : null;
+    let key = head ? rollSetFgKey(head.sizeSq) : r.sizeKey;
+    if (!key) return;
+    key = ALIAS[key] || key;
+    if (fm.some(x => x.key === key)) return;
+    const sqLabel = head ? String(head.sizeSq || '').trim() : String(r.productName || key.replace('|', ' '));
+    out.push({ machine: mc, sqKey: key, sqLabel, formingLabel: fm.map(x => x.label).join(', '), formingKey: fm.map(x => x.key).join(',') });
+  });
+  return out.sort((a, b) => a.machine.localeCompare(b.machine));
+}
+function sqFormingMismatchBannerHtml() {
+  let list = [];
+  try { list = sqFormingMismatches(); } catch (e) { list = []; }
+  if (!list.length) return '';
+  return `<div style="margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--red-dim);border:1.5px solid var(--red);color:var(--text-1);font-size:13px;">
+    <div style="font-weight:800;color:var(--red);margin-bottom:4px;">⚠ Size Roll SQ ไม่ตรงกับ Roll Forming ที่กำลังใช้งาน</div>
+    ${list.map(x => `<div style="padding:2px 0;">เครื่อง <b>${escapeHtmlAttr(x.machine)}</b> · SQ <b>${escapeHtmlAttr(x.sqLabel)}</b> แต่ Forming <b>${escapeHtmlAttr(x.formingLabel)}</b></div>`).join('')}
+  </div>`;
+}
+// เด้งป็อปอัพมุมขวาล่าง — แต่ละคู่ที่ไม่ตรง (เครื่อง + SQ + Forming) แจ้งครั้งเดียวต่อวันต่อเครื่อง
+// แก้แล้วกลับมาไม่ตรงอีก (คู่ใหม่) แจ้งใหม่ · วันถัดไปยังไม่แก้ก็แจ้งซ้ำ
+const SQ_FORMING_SEEN_KEY = 'tst-tooling-sq-forming-seen';
+function sqFormingMismatchCheck() {
+  let list = [];
+  try { list = sqFormingMismatches(); } catch (e) { return; }
+  if (!list.length || !notifyKindAllowed('sq')) return;
+  const day = dailyTodayIso();
+  let seen = {};
+  try { seen = JSON.parse(localStorage.getItem(SQ_FORMING_SEEN_KEY) || '{}') || {}; } catch (e) { seen = {}; }
+  Object.keys(seen).forEach(k => { if (seen[k] !== day) delete seen[k]; });
+  const fresh = list.filter(x => !seen[x.machine + '|' + x.sqKey + '|' + x.formingKey]);
+  if (!fresh.length) return;
+  fresh.forEach(x => { seen[x.machine + '|' + x.sqKey + '|' + x.formingKey] = day; });
+  try { localStorage.setItem(SQ_FORMING_SEEN_KEY, JSON.stringify(seen)); } catch (e) { /* จำไม่ได้ก็แค่อาจแจ้งซ้ำ */ }
+  let box = document.getElementById('prod-change-popups');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'prod-change-popups';
+    box.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9000;display:flex;flex-direction:column;gap:10px;align-items:flex-end;max-width:min(420px,calc(100vw - 36px));';
+    document.body.appendChild(box);
+  }
+  const el = document.createElement('div');
+  el.style.cssText = 'width:100%;background:var(--bg-panel);border:1px solid var(--border-light);border-left:5px solid var(--red);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px 14px;cursor:pointer;';
+  el.dataset.kind = 'sq';
+  el.title = 'กดเพื่อดูที่ Dashboard แท็บ Roll SQ';
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+      <span style="font-size:18px;">⚠️</span>
+      <b style="font-size:14px;color:var(--red);flex:1;">Size Roll SQ ไม่ตรงกับ Roll Forming</b>
+      <button type="button" data-close style="border:none;background:none;font-size:18px;line-height:1;color:var(--text-3);cursor:pointer;padding:0 2px;" title="ปิด">×</button>
+    </div>
+    ${fresh.map(x => `<div style="font-size:12.5px;padding:3px 0;color:var(--text-2);">เครื่อง <b style="color:var(--text-1);">${escapeHtmlAttr(x.machine)}</b> · SQ <b style="color:var(--text-1);">${escapeHtmlAttr(x.sqLabel)}</b> แต่ Forming <b style="color:var(--text-1);">${escapeHtmlAttr(x.formingLabel)}</b></div>`).join('')}`;
+  el.addEventListener('click', ev => {
+    el.remove();
+    if (ev.target.closest('[data-close]')) return;
+    showPage('dashboard');
+    switchDashTab('sq');
+  });
+  box.appendChild(el);
+}
+
 function loadProdSqInUse(force) {
   if (!PROD_SQ_PROXY_URL) { prodSqLive.status = 'noproxy'; return; }
   if (prodSqLoading) return;
@@ -7787,6 +7870,8 @@ function loadProdSqInUse(force) {
     } finally {
       prodSqLoading = false;
       renderDashboardToolingPanels();   // แท็บ Roll SQ บน Dashboard + หน้า Tooling กำลังใช้งาน
+      try { renderDashboardInUseRoll(); } catch (e3) { /* แถบเตือน Size ไม่ตรงบนการ์ด Roll */ }
+      try { sqFormingMismatchCheck(); } catch (e3) { console.error('sqFormingMismatchCheck', e3); }
     }
   })();
 }
