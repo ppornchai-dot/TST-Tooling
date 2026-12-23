@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.16';
+const APP_BUILD = '2026-12-23.17';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11327,6 +11327,7 @@ function syncRollStatusWithProdBlock() {
 const PLAN_WORKTYPE_META = {
   // otMaxMin = โควตา OT สูงสุด (นาทีทำงานจริง ไม่รวมพัก 20 นาทีก่อนเริ่ม OT)
   // fillSameSetOnly = ตอน "เติมเวลาว่าง" ดึงได้เฉพาะชุด Roll เดียวกับที่วันนั้นทำอยู่
+  // งานแต่ง Roll SQ: แต่ละงานเป็นชุดที่ถอดจากเครื่องผลิตมาแล้ว ทำชุดไหนก่อนก็ได้ — เพิ่ม OT แล้วดึงงานวันถัดไป (ชุดอื่น) มาเติมได้ (ผู้ใช้ขอ 23 ธ.ค. 69)
   // งาน CNC ต้องตั้ง Roll บนเครื่อง เปลี่ยนชุดกลางวัน = ถอด/ใส่ใหม่ ระบบไม่ตัดสินใจแทน
   // งานขัด Roll ไม่ต้องตั้งเครื่อง สลับชุดได้อิสระ (ปกติวันเดียวขัดหลายชุดอยู่แล้ว
   //  เช่น GI 2"x2" Forming → Sizing → TH ในวันเดียว) จึงเติมด้วยชุดอื่นได้
@@ -11346,7 +11347,7 @@ const PLAN_WORKTYPE_META = {
   // ซ่อม Work Coil (เพิ่ม 23 ธ.ค. 69) — กะเช้ากะเดียว เวลาต่อตัวจากช่อง "เวลาซ่อม (นาที)" ของทะเบียน
   coil:   { label: 'แผนงานซ่อม Work Coil', field: 'repairTime', metricLabel: 'เวลาซ่อม (นาที)', shifts: ['morning'], otMaxMin: 3 * 60, otNote: 'สูงสุด 3 ชม. — OT 17:00–20:00 (หักพัก 20 นาที เหลือทำงาน 2 ชม. 40 นาที)' },
   // งานแต่ง Roll SQ มีกะเช้ากะเดียว (เหมือนงานขัด Roll) — ส่วนที่ล้นกะไปต่อเช้าวันถัดไป ไม่ลงกะดึก
-  sq:     { label: 'แผนงานแต่ง Roll SQ', field: 'grindTime', metricLabel: 'เวลาแต่ง Roll SQ (นาที)', shifts: ['morning'], otMaxMin: 4 * 60, fillSameSetOnly: true, otNote: 'สูงสุด 4 ชม. — OT 17:00–21:00 (หักพัก 20 นาที เหลือทำงาน 3 ชม. 40 นาที)' },
+  sq:     { label: 'แผนงานแต่ง Roll SQ', field: 'grindTime', metricLabel: 'เวลาแต่ง Roll SQ (นาที)', shifts: ['morning'], otMaxMin: 4 * 60, fillSameSetOnly: false, otNote: 'สูงสุด 4 ชม. — OT 17:00–21:00 (หักพัก 20 นาที เหลือทำงาน 3 ชม. 40 นาที)' },
 };
 // ชื่อประเภทงานแบบสั้น ใช้ในหัวข้อกล่องต่างๆ — เดิมเขียนเป็นเงื่อนไขสองทาง (ขัด/CNC) กระจายหลายที่
 // พอมีประเภทที่สามเข้ามาจึงรวมไว้ที่เดียว
@@ -13070,7 +13071,7 @@ function planPolishNightMoves(iso, sh) {
       endTime: fit.endTime, endDate: fit.endDate, otMinutes: 0, otMinutesByShift: {},
       whole: fit.allWhole, pieces: fit.taken.map(p => p.idx), pieceMinutes: fit.taken.map(p => p.minutes),
       totalTime: fit.taken.reduce((n, p) => n + p.minutes, 0), pieceCount: fit.taken.length, ofPieces: fit.ids.length,
-      label: (cand.rollSet || '') + (cand.rollColor ? ' · ' + rollColorLabelFor(cand.rollSet, cand.rollColor) : ''),
+      label: (isSqPlanSet(cand.rollSet) ? planSetLabel(cand.rollSet) : (cand.rollSet || '')) + (cand.rollColor ? ' · ' + rollColorLabelFor(cand.rollSet, cand.rollColor) : ''),
     });
     cd = fit.endDate; ct = fit.endTime;
     if (!fit.allWhole) break;
@@ -17128,6 +17129,10 @@ function renderPlanDayEndHint() {
   });
 }
 
+function planPulledShownTime(mv) {
+  const t = mv.whole !== false && planTasks.find(x => x.id === mv.id);
+  return t && t.startTime && t.endTime ? t.startTime + '–' + t.endTime : mv.startTime + '–' + mv.endTime;
+}
 function savePlanDayEnd() {
   if (!dayEndTarget || !canEditPlan()) return;
   const { dateIso, workType } = dayEndTarget;
@@ -17163,7 +17168,8 @@ function savePlanDayEnd() {
     pulled.slice(0, 6).forEach(mv => lines.push('• ' + mv.label
       + (mv.whole === false ? ' — ดึงมา ' + mv.pieceCount + '/' + mv.ofPieces + ' ชิ้น' : ' — ทั้งงาน')
       + ' จาก ' + fmtDateThai(parseISODate(mv.fromDate))
-      + ' → ' + mv.startTime + '–' + mv.endTime));
+      // เวลาจริงหลังจัดคิวแล้ว (เช่นงานก่อนหน้ากำลังทำอยู่และคาดว่าจบช้ากว่าแผน งานที่ดึงมาจะเริ่มต่อจากนั้น)
+      + ' → ' + planPulledShownTime(mv)));
     if (pulled.length > 6) lines.push('• และอีก ' + (pulled.length - 6) + ' งาน');
   }
   if (retimed) lines.push((lines.length ? '\n' : '') + 'คิดเวลาจบใหม่ให้งานที่กำลังทำ ' + retimed
@@ -17559,6 +17565,7 @@ function planPullForwardPlan(workType, dateIso, shiftKey, otCaps, opts) {
     if (!shiftAllowsMinute(shiftKey, (+mm[1]) * 60 + (+mm[2]), candCaps, workType)) break;
     const label = cand.workType === 'saw' && !cand.otherWork
       ? planChipSetLabel(cand) + ' · ใบ ' + (cand.rollName || '')
+      : isSqPlanSet(cand.rollSet) ? planSetLabel(cand.rollSet) + (cand.rollName ? ' · ' + cand.rollName : '')
       : (cand.rollSet || cand.rollName || cand.rollId || '')
         + (cand.rollColor ? ' · ' + rollColorLabelFor(cand.rollSet, cand.rollColor) : '');
     const fit = planPullPieceFit(cand, curDate, curTime, shiftKey, candCaps, dateIso);
