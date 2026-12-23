@@ -1674,7 +1674,10 @@ canvas{display:block;}
           <div class="card" style="position:sticky;top:70px;">
             <div style="padding:12px 14px;border-bottom:1px solid var(--border-light);display:flex;align-items:center;justify-content:space-between;">
               <span style="font-size:13px;font-weight:700;">เครื่องผลิต</span>
-              <button class="btn btn-ghost btn-sm" id="saw-show-all" onclick="selectSawMachine(null)" title="ดูใบเลื่อยทุกเครื่อง">ดูทั้งหมด</button>
+              <span style="display:flex;gap:6px;">
+                <button class="btn btn-ghost btn-sm" id="saw-show-all" onclick="selectSawMachine(null)" title="ดูใบเลื่อยทุกเครื่อง">ดูทั้งหมด</button>
+                <button class="btn btn-primary btn-sm" id="saw-add-mc" onclick="addSawMachine()" title="เพิ่มเครื่องผลิตใหม่">+ เพิ่มเครื่อง</button>
+              </span>
             </div>
             <div id="saw-mc-list" style="max-height:620px;overflow-y:auto;padding:4px 8px 8px;"></div>
           </div>
@@ -1735,7 +1738,10 @@ canvas{display:block;}
           <div class="card" style="position:sticky;top:70px;">
             <div style="padding:12px 14px;border-bottom:1px solid var(--border-light);display:flex;align-items:center;justify-content:space-between;">
               <span style="font-size:13px;font-weight:700;">เครื่องผลิต</span>
-              <button class="btn btn-ghost btn-sm" id="coil-show-all" onclick="selectCoilMachine(null)" title="ดู Work Coil ทุกเครื่อง">ดูทั้งหมด</button>
+              <span style="display:flex;gap:6px;">
+                <button class="btn btn-ghost btn-sm" id="coil-show-all" onclick="selectCoilMachine(null)" title="ดู Work Coil ทุกเครื่อง">ดูทั้งหมด</button>
+                <button class="btn btn-primary btn-sm" id="coil-add-mc" onclick="addCoilMachine()" title="เพิ่มเครื่องผลิตใหม่">+ เพิ่มเครื่อง</button>
+              </span>
             </div>
             <div id="coil-mc-list" style="max-height:620px;overflow-y:auto;padding:4px 8px 8px;"></div>
           </div>
@@ -2705,7 +2711,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.5';
+const APP_BUILD = '2026-12-23.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -10609,9 +10615,7 @@ const MODAL_FORMS = {
     fields: `
       <div class="modal-row three">
         <div class="form-group"><label class="form-label">1. เครื่องผลิต</label>
-          <select class="form-select" id="f-saw-machine" onchange="sawGrindLockSync()">
-            <option value="">— เลือกเครื่อง —</option><option>C5</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option>
-          </select></div>
+          <select class="form-select" id="f-saw-machine" onchange="sawGrindLockSync()"><option value="">— เลือกเครื่อง —</option></select></div>
         <div class="form-group"><label class="form-label">2. รหัส</label><input class="form-input" id="f-saw-id" placeholder="เช่น 193"></div>
         <div class="form-group"><label class="form-label" title="OD ตั้งต้นของใบ — ไม่เปลี่ยนตามการลับคม">3. Ø เริ่มต้น (mm)</label>
           <input class="form-input" id="f-saw-od" type="number" step="0.1" placeholder="เช่น 710"></div>
@@ -10652,7 +10656,7 @@ const MODAL_FORMS = {
       </div>
       <div class="modal-row three">
         <div class="form-group"><label class="form-label">ความหนาใบเลื่อย (mm)</label><input class="form-input" placeholder="เช่น 5.0 mm"></div>
-        <div class="form-group"><label class="form-label">เครื่องผลิต</label><input class="form-input" placeholder="เลือก C5 / P1 / P2 / P3 / P4" list="saw-machine-list" oninput="sawGrindLockSync()" onchange="sawGrindLockSync()"><datalist id="saw-machine-list"><option value="C5"><option value="P1"><option value="P2"><option value="P3"><option value="P4"></datalist></div>
+        <div class="form-group"><label class="form-label">เครื่องผลิต</label><input class="form-input" placeholder="เลือกเครื่อง" list="saw-machine-list" oninput="sawGrindLockSync()" onchange="sawGrindLockSync()"><datalist id="saw-machine-list"><option value="C5"><option value="P1"><option value="P2"><option value="P3"><option value="P4"></datalist></div>
         <div class="form-group"><label class="form-label" title="ยอดก่อน 9 พ.ย. 69 — ยอดหลังจากนั้นระบบดึงจากระบบผลิตมาบวกให้เอง อย่ากรอกซ้ำ">ตัดสะสม ยอดตั้งต้น (ตัน)</label><input class="form-input" type="number" placeholder="0" title="ยอดก่อน 9 พ.ย. 69 — ยอดหลังจากนั้นระบบดึงจากระบบผลิตมาบวกให้เอง อย่ากรอกซ้ำ"></div>
       </div>
       <div class="modal-row three">
@@ -10678,9 +10682,7 @@ const MODAL_FORMS = {
     fields: `
       <div class="modal-row three">
         <div class="form-group"><label class="form-label">เครื่องผลิต</label>
-          <select class="form-select" id="f-coil-machine">
-            <option value="">— เลือกเครื่อง —</option><option>C5</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option>
-          </select></div>
+          <select class="form-select" id="f-coil-machine"><option value="">— เลือกเครื่อง —</option></select></div>
         <div class="form-group"><label class="form-label">รหัส</label><input class="form-input" id="f-coil-id" placeholder="เช่น WC-01"></div>
         <div class="form-group"><label class="form-label">Size</label><input class="form-input" id="f-coil-size" list="f-coil-size-list" placeholder="เช่น GI 2&quot;x1&quot;"><datalist id="f-coil-size-list"></datalist></div>
       </div>
@@ -18677,6 +18679,10 @@ let sqSizeMachines = {};
 // Size SQ ที่เพิ่มจากปุ่ม "+ เพิ่ม Size SQ" แต่ยังไม่มีชุด (ขนาดที่มีชุดแล้วอ่านจากทะเบียนเอง) — ประกาศตรงนี้เหตุผลเดียวกับด้านบน
 let sqExtraSizes = [];
 let coilExtraSizes = [];   // Size ของ Work Coil ที่เพิ่มไว้แต่ยังไม่มี Coil (เก็บขึ้นคลาวด์)
+let coilMachineList = null;   // เครื่องผลิตของทะเบียน Work Coil ที่เพิ่ม/แก้ชื่อ/ลบได้ (null = ค่าเริ่มต้น C5, P1–P4)
+// เครื่องผลิตของทะเบียนใบเลื่อย [{ m, grind, grinder }] — เพิ่ม/แก้/ลบได้ (ผู้ใช้ขอ 23 ธ.ค. 69) · null = ค่าเริ่มต้น
+// var ไม่ใช่ let — sawGrinderMap() ถูกเรียกตอนโหลดสคริปต์ก่อนบรรทัดนี้ (typeof ของ let ก่อนประกาศจะ error)
+var sawMachineCfg = null;
 // ประวัติใบเลื่อยมีปัญหา — หนึ่งรายการ = หนึ่งครั้งที่ใบถูกตั้งเป็น "มีปัญหา" (จนกดแก้แล้ว) ดู sawProblemOpen
 // เก็บแยกจากทะเบียน ลบใบออกจากทะเบียนแล้วประวัติยังอยู่ · ประกาศตรงนี้เหตุผลเดียวกับด้านบน
 let sawProblemLog = [];
@@ -19085,7 +19091,7 @@ function requestReloadAllDevices() {
 
 function buildStateSnapshot() {
   return {
-    toolingData, extraRollSets, rollSetOrder, rollSetPalettes, rollColorSeq, rollSetMachines, rollSetStatus, rollColorStatus, rollSetNote, rollColorActiveMachine, rollInUsePickedAt, rollSetCategoryTemplates, rollLifeSpec, sqSetStatus, sqSetStatusAt, sqSetNote, userDevices, sqSetMachine, sqSizeMachines, sqExtraSizes, coilExtraSizes, sawProblemLog, sawInspections, bearingInspections,
+    toolingData, extraRollSets, rollSetOrder, rollSetPalettes, rollColorSeq, rollSetMachines, rollSetStatus, rollColorStatus, rollSetNote, rollColorActiveMachine, rollInUsePickedAt, rollSetCategoryTemplates, rollLifeSpec, sqSetStatus, sqSetStatusAt, sqSetNote, userDevices, sqSetMachine, sqSizeMachines, sqExtraSizes, coilExtraSizes, coilMachineList, sawMachineCfg, sawProblemLog, sawInspections, bearingInspections,
     planTasks, planTaskSeq, companyHolidays, companyHolidaySeq, planDayEndTime, planDayEndAuto, planDayWorker, teamMembers, teamSeq,
     dailyStatusByDate, dailyActualTimes, dailyChecklistTasks, dailyChecklistSeq, dailyAutoContinuedDates,
     dailyPieceStatus, rollSizeLog, rollSizeLogSeq, dailyPauseLog, dailyPauseLogSeq,
@@ -19549,6 +19555,8 @@ function applyState(saved) {
   if (saved.sqSizeMachines) sqSizeMachines = saved.sqSizeMachines;
   if (Array.isArray(saved.sqExtraSizes)) sqExtraSizes = saved.sqExtraSizes;
   if (Array.isArray(saved.coilExtraSizes)) coilExtraSizes = saved.coilExtraSizes;
+  if (Array.isArray(saved.coilMachineList)) coilMachineList = saved.coilMachineList;
+  if (Array.isArray(saved.sawMachineCfg)) sawMachineCfg = saved.sawMachineCfg;
   if (Array.isArray(saved.sawProblemLog)) sawProblemLog = saved.sawProblemLog;
   if (saved.sawInspections && typeof saved.sawInspections === 'object') sawInspections = saved.sawInspections;
   if (saved.bearingInspections && typeof saved.bearingInspections === 'object') bearingInspections = saved.bearingInspections;
@@ -24949,11 +24957,22 @@ function renderSqRegistry(page) {
 
 // เวลาลับคมตามเครื่องที่ใบเลื่อยใช้ (นาที) — ผู้ใช้ล็อคไว้ 22 ธ.ค. 69 (เดิม 23 พ.ย. 69 P2/P3 = 40)
 // ใบของเครื่องเหล่านี้ใช้ค่านี้เสมอ แก้รายใบไม่ได้ · ใบของเครื่องอื่นยังกรอกเองได้
-const SAW_GRIND_MIN_BY_MACHINE = { P4: 55, P1: 50, C5: 45, P2: 35, P3: 35 };
+// เครื่องผลิตแก้ได้จากทะเบียนใบเลื่อย (ผู้ใช้ขอ 23 ธ.ค. 69) — ค่าเริ่มต้นตามที่ล็อคไว้ 22 ธ.ค.
+// เป็นฟังก์ชัน ไม่ใช่ const — ตัวจัดคิวแผนงานเรียกใช้ตั้งแต่ตอนโหลดสคริปต์ ก่อนบรรทัดนี้
+function sawMachineDefault() {
+  return [{ m: 'C5', grind: 45, grinder: 1 }, { m: 'P1', grind: 50, grinder: 1 }, { m: 'P2', grind: 35, grinder: 2 },
+    { m: 'P3', grind: 35, grinder: 2 }, { m: 'P4', grind: 55, grinder: 1 }];
+}
+function sawMachineConfig() {
+  const list = (typeof sawMachineCfg !== 'undefined' && Array.isArray(sawMachineCfg)) ? sawMachineCfg : sawMachineDefault();
+  return list.filter(x => x && x.m).map(x => ({ m: String(x.m).trim().toUpperCase(), grind: Number(x.grind) || 0, grinder: Number(x.grinder) === 2 ? 2 : 1 }));
+}
+function sawMachineNames() { return sawMachineConfig().map(x => x.m); }
+function sawGrindMinMap() { const o = {}; sawMachineConfig().forEach(x => { if (x.grind > 0) o[x.m] = x.grind; }); return o; }
 function sawGrindLocked(r) { return !!sawDefaultGrindTime(r); }
-const SAW_GRIND_LOCK_NOTE = 'ล็อคตามเครื่อง: ' + Object.keys(SAW_GRIND_MIN_BY_MACHINE).map(m => m + ' ' + SAW_GRIND_MIN_BY_MACHINE[m]).join(' · ') + ' นาที';
+function sawGrindLockNote() { const g = sawGrindMinMap(); return 'ล็อคตามเครื่อง: ' + Object.keys(g).map(m => m + ' ' + g[m]).join(' · ') + ' นาที'; }
 function sawDefaultGrindTime(r) {
-  const v = SAW_GRIND_MIN_BY_MACHINE[String((r || {}).machine || '').trim().toUpperCase()];
+  const v = sawGrindMinMap()[String((r || {}).machine || '').trim().toUpperCase()];
   return v ? String(v) : '';
 }
 // เปิดแอป (ได้ข้อมูลจริงจาก cloud แล้ว) โดยคนที่แก้ทะเบียนได้ — เติมเวลาลับคมให้ใบที่ยังว่าง ครั้งเดียวต่อการเปิด
@@ -24978,7 +24997,7 @@ function sawFillDefaultGrindTimes() {
 // ถ้าไม่ให้แก้ตรงนี้ ใบที่ลงทะเบียนไว้แล้วจะกรอกเวลาไม่ได้เลย แล้วเอาไปวางแผนไม่ได้
 function sawGrindTimeCellHtml(r) {
   if (sawGrindLocked(r)) {
-    return `<span title="${escapeHtmlAttr(SAW_GRIND_LOCK_NOTE)}" style="font-size:12px;font-weight:700;color:var(--text-1);white-space:nowrap;">${escapeHtmlAttr(sawDefaultGrindTime(r))} 🔒</span>`;
+    return `<span title="${escapeHtmlAttr(sawGrindLockNote())}" style="font-size:12px;font-weight:700;color:var(--text-1);white-space:nowrap;">${escapeHtmlAttr(sawDefaultGrindTime(r))} 🔒</span>`;
   }
   const idx = (toolingData.saw || []).indexOf(r);
   const v = String(r.grindTime == null ? '' : r.grindTime).trim();
@@ -25048,8 +25067,8 @@ function sawGrindLockSync() {
   g.style.background = 'var(--bg-muted, #eef1f5)';
   g.value = lock || '';
   const note = document.getElementById('f-saw-grind-note');
-  if (note) note.textContent = lock ? '🔒 ' + SAW_GRIND_LOCK_NOTE
-    : (mach ? '⚠ เครื่อง ' + mach + ' ไม่มีในตารางเวลาลับคม · ' : 'ใส่เครื่องผลิตแล้วระบบจะใส่เวลาให้ · ') + SAW_GRIND_LOCK_NOTE;
+  if (note) note.textContent = lock ? '🔒 ' + sawGrindLockNote()
+    : (mach ? '⚠ เครื่อง ' + mach + ' ไม่มีในตารางเวลาลับคม · ' : 'ใส่เครื่องผลิตแล้วระบบจะใส่เวลาให้ · ') + sawGrindLockNote();
 }
 function sawFormInputs() {
   return Array.from(document.querySelectorAll('#modal-body input, #modal-body select'))
@@ -25080,6 +25099,8 @@ function editSaw(idx) {
   });
   const g = document.getElementById('f-saw-grind');
   if (g) g.value = r.grindTime == null ? '' : String(r.grindTime);
+  const dl = document.getElementById('saw-machine-list');
+  if (dl) dl.innerHTML = sawMachineNames().map(m => `<option value="${escapeHtmlAttr(m)}">`).join('');
   sawGrindLockSync();
   const om = document.getElementById('f-saw-odmin');
   if (om) om.value = r.odMin == null ? '' : String(r.odMin);
@@ -25167,7 +25188,7 @@ function sawMachineOf(r) {
 //   เครื่องลับ 1: ใบของ P1, P4, C5 · เครื่องลับ 2: ใบของ P2, P3
 // ย้ายใบไปเครื่องผลิตอื่น เครื่องลับเปลี่ยนตามเอง ไม่ต้องแก้ทีละใบ
 // เป็นฟังก์ชัน ไม่ใช่ตัวแปร — ตัวจัดคิวแผนงานถูกเรียกตั้งแต่ตอนโหลดสคริปต์ (ก่อนบรรทัดนี้จะทำงาน)
-function sawGrinderMap() { return { P1: 1, P4: 1, C5: 1, P2: 2, P3: 2 }; }
+function sawGrinderMap() { const o = {}; sawMachineConfig().forEach(x => { o[x.m] = x.grinder; }); return o; }
 function sawGrinderNo(machine) {
   return sawGrinderMap()[String(machine || '').trim().toUpperCase().replace(/\s+/g, '')] || null;
 }
@@ -25281,12 +25302,81 @@ function sawSortedByMachine() {
 // [เครื่อง, [ใบ, ใบ, ...]] ตามลำดับของ sawSortedByMachine
 function sawMachineGroups() {
   const map = new Map();
+  sawMachineNames().slice().sort((a, b) => a.localeCompare(b, 'th', { numeric: true })).forEach(m => map.set(m, []));
   sawSortedByMachine().forEach(r => {
     const mc = sawMachineOf(r);
     if (!map.has(mc)) map.set(mc, []);
     map.get(mc).push(r);
   });
-  return [...map.entries()];
+  const out = [...map.entries()];
+  return out.filter(([m]) => m).concat(out.filter(([m]) => !m));
+}
+function sawFillMachineOptions(cur) {
+  const sel = document.getElementById('f-saw-machine');
+  if (!sel || sel.tagName !== 'SELECT') return;
+  const list = sawMachineNames();
+  if (cur && !list.includes(cur)) list.push(cur);
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">— เลือกเครื่อง —</option>' + list.map(m => `<option value="${escapeHtmlAttr(m)}">${escapeHtmlAttr(m)}</option>`).join('');
+  if (keep && list.includes(keep)) sel.value = keep;
+}
+// เพิ่ม/แก้ไข/ลบ เครื่องผลิตของทะเบียนใบเลื่อย (ผู้ใช้ขอ 23 ธ.ค. 69)
+// แต่ละเครื่องมีเวลาลับคมต่อใบ และเครื่องลับที่ใช้ (1/2) · แก้ชื่อ = ใบของเครื่องนั้นย้ายตาม
+// ลบได้เฉพาะเครื่องที่ไม่มีใบเลื่อย · ชื่อเครื่องต้องตรงกับระบบผลิต ไม่งั้นจับยอดตัดไม่ได้
+function sawMachineAskDetails(title, cur) {
+  const name = (prompt(title + '\nชื่อเครื่องผลิต (ต้องตรงกับชื่อในระบบผลิต เช่น P5)', cur ? cur.m : '') || '').trim().toUpperCase();
+  if (!name) return null;
+  if (sawMachineNames().some(m => m === name && (!cur || m !== cur.m))) { alert('มีเครื่อง ' + name + ' อยู่แล้ว'); return null; }
+  const g = prompt('เวลาลับคมต่อใบของเครื่อง ' + name + ' (นาที)', cur ? String(cur.grind || '') : '');
+  if (g == null) return null;
+  const grind = Math.round(Number(String(g).trim()));
+  if (!(grind > 0 && grind <= 600)) { alert('เวลาลับคมต้องเป็นตัวเลขนาที มากกว่า 0'); return null; }
+  const gr = prompt('ใช้เครื่องลับเครื่องไหน (1 หรือ 2)', cur ? String(cur.grinder) : '1');
+  if (gr == null) return null;
+  const grinder = Number(String(gr).trim());
+  if (grinder !== 1 && grinder !== 2) { alert('เครื่องลับต้องเป็น 1 หรือ 2'); return null; }
+  return { m: name, grind, grinder };
+}
+function addSawMachine() {
+  if (!canEditPlan()) return;
+  const v = sawMachineAskDetails('เพิ่มเครื่องผลิต');
+  if (!v) return;
+  withCloudRetry(() => {
+    sawMachineCfg = sawMachineConfig().filter(x => x.m !== v.m).concat([v]);
+    persistState();
+    selectedSawMachine = v.m; selectedSawBlade = null;
+    renderSawTable(pageState.saw = 1);
+  });
+}
+function editSawMachine(mc) {
+  if (!canEditPlan()) return;
+  const cur = sawMachineConfig().find(x => x.m === mc);
+  if (!cur) return;
+  const v = sawMachineAskDetails('แก้ไขเครื่อง ' + mc, cur);
+  if (!v) return;
+  const blades = ((toolingData || {}).saw || []).filter(r => sawMachineOf(r).toUpperCase() === mc);
+  if (v.m !== mc && blades.length && !confirm('ใบเลื่อย ' + blades.length + ' ใบของเครื่อง ' + mc + ' จะย้ายไปเป็นเครื่อง ' + v.m + ' ด้วย — ยืนยัน?')) return;
+  withCloudRetry(() => {
+    sawMachineCfg = sawMachineConfig().map(x => x.m === mc ? v : x);
+    ((toolingData || {}).saw || []).forEach(r => {
+      if (sawMachineOf(r).toUpperCase() === mc) { r.machine = v.m; r.grindTime = String(v.grind); }
+    });
+    persistState();
+    if (selectedSawMachine === mc) selectedSawMachine = v.m;
+    renderSawTable(pageState.saw || 1);
+  });
+}
+function deleteSawMachine(mc) {
+  if (!canEditPlan()) return;
+  const n = ((toolingData || {}).saw || []).filter(r => sawMachineOf(r).toUpperCase() === mc).length;
+  if (n) { alert('เครื่อง ' + mc + ' ยังมีใบเลื่อย ' + n + ' ใบ — ย้ายหรือลบใบออกก่อน'); return; }
+  if (!confirm('ลบเครื่อง ' + mc + ' ออกจากทะเบียนใบเลื่อย?')) return;
+  withCloudRetry(() => {
+    sawMachineCfg = sawMachineConfig().filter(x => x.m !== mc);
+    persistState();
+    if (selectedSawMachine === mc) selectedSawMachine = null;
+    renderSawTable(pageState.saw || 1);
+  });
 }
 function selectSawMachine(mc) {
   selectedSawMachine = (mc === null || (selectedSawMachine === mc && !selectedSawBlade)) ? null : mc;
@@ -25338,7 +25428,8 @@ function openAddSaw() {
   currentRegTab = 'saw';
   openModal();
   const el = document.getElementById('f-saw-machine');
-  if (el && selectedSawMachine && SAW_GRIND_MIN_BY_MACHINE[selectedSawMachine]) el.value = selectedSawMachine;
+  sawFillMachineOptions();
+  if (el && selectedSawMachine && sawMachineNames().includes(selectedSawMachine)) el.value = selectedSawMachine;
   sawGrindLockSync();
 }
 
@@ -25348,6 +25439,8 @@ function renderSawMachineList() {
   const data = (toolingData || {}).saw || [];
   const allBtn = document.getElementById('saw-show-all');
   if (allBtn) allBtn.style.visibility = selectedSawMachine === null ? 'hidden' : 'visible';
+  const addMc = document.getElementById('saw-add-mc');
+  if (addMc) addMc.style.display = canEditPlan() ? '' : 'none';
   const groups = sawMachineGroups();
   if (!groups.length) {
     el.innerHTML = `<div style="padding:18px 8px;color:var(--text-3);font-size:12.5px;line-height:1.6;">
@@ -25358,12 +25451,21 @@ function renderSawMachineList() {
   el.innerHTML = groups.map(([mc, blades]) => {
     const active = selectedSawMachine === mc;
     const inuse = blades.filter(r => sawEffectiveStatus(r).status === 'กำลังใช้งาน').length;
-    const header = `<div onclick="${jsCallAttr('selectSawMachine', mc)}" style="cursor:pointer;"
+    const cfg = sawMachineConfig().find(x => x.m === mc);
+    const editable = canEditPlan() && !!cfg;
+    const header = `<div style="display:flex;align-items:center;gap:4px;">
+      <div onclick="${jsCallAttr('selectSawMachine', mc)}" style="cursor:pointer;flex:1;min-width:0;"
         title="${escapeHtmlAttr((mc ? 'เครื่อง ' + mc : 'ยังไม่ระบุเครื่อง') + ' — ' + blades.length + ' ใบ'
+          + (cfg && cfg.grind ? ' · ลับคม ' + cfg.grind + ' นาที/ใบ' : '')
           + (inuse ? ' · กำลังใช้งาน ' + inuse : '') + ' · กดเพื่อดูเฉพาะเครื่องนี้ (กดซ้ำเพื่อดูทุกเครื่อง)')}">${
         rollSetSectionHeaderHtml(mc ? 'เครื่อง ' + escapeHtmlAttr(mc) : 'ยังไม่ระบุเครื่อง',
           (sawGrinderNo(mc) ? sawGrinderLabel(mc) + ' · ' : '') + blades.length + ' ใบ',
-          active ? 'var(--accent)' : 'var(--text-1)', { keepCase: true, big: true, tight: true })}</div>`;
+          active ? 'var(--accent)' : 'var(--text-1)', { keepCase: true, big: true, tight: true })}</div>
+      ${editable ? `<button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();${jsCallAttr('editSawMachine', mc)}"
+          title="แก้ไขเครื่อง ${escapeHtmlAttr(mc)} (ชื่อ · เวลาลับคม · เครื่องลับ)" style="flex-shrink:0;padding:4px 6px;color:var(--accent);">✎</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();${jsCallAttr('deleteSawMachine', mc)}"
+          title="ลบเครื่อง ${escapeHtmlAttr(mc)}" style="flex-shrink:0;padding:4px 6px;color:var(--red);">✕</button>` : ''}
+    </div>`;
     // ขยายเฉพาะเครื่องที่เลือก — เครื่องอื่น (และตอนดูทุกเครื่อง) ย่อไว้แค่หัวข้อ
     // กดเครื่องเดิมซ้ำ = ยกเลิกการเลือก → รายการย่อปิดลง ไม่งั้นรายการยาว 50 กว่าใบ หาเครื่องที่ต้องการยาก
     if (!active) return header;
@@ -25408,7 +25510,7 @@ function renderSawTable(page) {
   const data = toolingData.saw;
   // ใบ/เครื่องที่เลือกไว้อาจถูกลบหรือย้ายเครื่องไปแล้ว — ล้างทิ้งก่อนวาด ไม่งั้นตารางว่างโดยไม่มีเหตุผลให้เห็น
   if (selectedSawBlade && !data.includes(selectedSawBlade)) selectedSawBlade = null;
-  if (selectedSawMachine !== null && !data.some(r => sawMachineOf(r) === selectedSawMachine)) selectedSawMachine = null;
+  if (selectedSawMachine !== null && !data.some(r => sawMachineOf(r) === selectedSawMachine) && !sawMachineNames().includes(selectedSawMachine)) selectedSawMachine = null;
   const sorted = sawSortedByMachine();
   const shownAll = selectedSawBlade ? [selectedSawBlade]
     : selectedSawMachine !== null ? sorted.filter(r => sawMachineOf(r) === selectedSawMachine) : sorted;
@@ -25555,7 +25657,7 @@ function openSawMoveMenu(ev, idx) {
   const r = reg[idx];
   if (!r) return;
   const cur = sawMachineOf(r);
-  const machines = [...new Set(reg.map(sawMachineOf).filter(Boolean))]
+  const machines = [...new Set(sawMachineNames().concat(reg.map(sawMachineOf).filter(Boolean)))]
     .sort((a, b) => (/^P/i.test(b) - /^P/i.test(a)) || a.localeCompare(b, undefined, { numeric: true }));
   const anchor = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : { left: 100, right: 100, bottom: 100, top: 100 };
   const el = document.createElement('div');
@@ -25750,12 +25852,22 @@ function openAddCoil() {
   openModal();
   const dl = document.getElementById('f-coil-size-list');
   if (dl) dl.innerHTML = coilSizeGroups().map(([sz]) => sz).filter(Boolean).map(sz => `<option value="${escapeHtmlAttr(sz)}">`).join('');
+  coilFillMachineOptions();
   const m = document.getElementById('f-coil-machine');
   if (m && selectedCoilMachine && [...m.options].some(o => o.value === selectedCoilMachine)) m.value = selectedCoilMachine;
   const d = document.getElementById('f-coil-install');
   if (d && !d.value) d.value = dailyTodayIso();
 }
+// ตัวเลือกเครื่องในฟอร์ม = เครื่องในทะเบียน Work Coil (+ เครื่องเดิมของตัวที่แก้ ถ้าไม่มีในรายการแล้ว)
+function coilFillMachineOptions(cur) {
+  const sel = document.getElementById('f-coil-machine');
+  if (!sel) return;
+  const list = coilMachines();
+  if (cur && !list.includes(cur)) list.push(cur);
+  sel.innerHTML = '<option value="">— เลือกเครื่อง —</option>' + list.map(m => `<option value="${escapeHtmlAttr(m)}">${escapeHtmlAttr(m)}</option>`).join('');
+}
 function coilFormFill(r) {
+  coilFillMachineOptions(coilMachineOf(r));
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v == null || v === '—' ? '' : String(v); };
   set('f-coil-machine', r.machine); set('f-coil-id', r.id); set('f-coil-size', r.size);
   set('f-coil-status', r.status || 'พร้อมใช้'); set('f-coil-install', r.installDate); set('f-coil-base', r.usageBase);
@@ -25856,9 +25968,10 @@ function coilSizeGroups() {
 var selectedCoilMachine = null;   // null = ทุกเครื่อง · '' = ยังไม่ระบุเครื่อง
 var selectedCoilId = null;
 const COIL_MACHINES = ['C5', 'P1', 'P2', 'P3', 'P4'];
+function coilMachines() { return Array.isArray(coilMachineList) ? coilMachineList.slice() : COIL_MACHINES.slice(); }
 function coilMachineGroups() {
   const data = toolingData.coil || [];
-  const mcs = COIL_MACHINES.slice();
+  const mcs = coilMachines();
   data.forEach(r => { const m = coilMachineOf(r); if (m && !mcs.includes(m)) mcs.push(m); });
   const out = mcs.map(m => [m, coilSorted().filter(r => coilMachineOf(r) === m)]);
   const none = coilSorted().filter(r => !coilMachineOf(r));
@@ -25874,14 +25987,23 @@ function renderCoilMachineList() {
   if (!el) return;
   const allBtn = document.getElementById('coil-show-all');
   if (allBtn) allBtn.style.visibility = selectedCoilMachine === null ? 'hidden' : 'visible';
+  const addMc = document.getElementById('coil-add-mc');
+  if (addMc) addMc.style.display = canEditPlan() ? '' : 'none';
   const data = toolingData.coil || [];
   el.innerHTML = coilMachineGroups().map(([mc, list]) => {
     const active = selectedCoilMachine === mc;
     const inuse = list.filter(r => r.status === 'กำลังใช้งาน').length;
-    const header = `<div onclick="${jsCallAttr('selectCoilMachine', mc)}" style="cursor:pointer;"
+    const editable = canEditPlan() && mc && coilMachines().includes(mc);
+    const header = `<div style="display:flex;align-items:center;gap:4px;">
+      <div onclick="${jsCallAttr('selectCoilMachine', mc)}" style="cursor:pointer;flex:1;min-width:0;"
         title="${escapeHtmlAttr((mc ? 'เครื่อง ' + mc : 'ยังไม่ระบุเครื่อง') + ' — ' + list.length + ' ตัว' + (inuse ? ' · กำลังใช้งาน ' + inuse : '') + ' · กดเพื่อดูเฉพาะเครื่องนี้ (กดซ้ำเพื่อดูทุกเครื่อง)')}">${
       rollSetSectionHeaderHtml(mc ? 'เครื่อง ' + escapeHtmlAttr(mc) : 'ยังไม่ระบุเครื่อง', list.length + ' ตัว',
-        active ? 'var(--accent)' : 'var(--text-1)', { keepCase: true, big: true, tight: true })}</div>`;
+        active ? 'var(--accent)' : 'var(--text-1)', { keepCase: true, big: true, tight: true })}</div>
+      ${editable ? `<button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();${jsCallAttr('renameCoilMachine', mc)}"
+          title="แก้ไขชื่อเครื่อง ${escapeHtmlAttr(mc)}" style="flex-shrink:0;padding:4px 6px;color:var(--accent);">✎</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();${jsCallAttr('deleteCoilMachine', mc)}"
+          title="ลบเครื่อง ${escapeHtmlAttr(mc)}" style="flex-shrink:0;padding:4px 6px;color:var(--red);">✕</button>` : ''}
+    </div>`;
     if (!active) return header;
     const row = r => {
       const idx = data.indexOf(r);
@@ -25912,6 +26034,52 @@ function renderCoilMachineList() {
       + `<button type="button" class="btn btn-primary btn-sm" onclick="openAddCoil()"
           style="display:block;width:100%;margin:6px 0 10px;font-weight:800;">${escapeHtmlAttr(mc ? '+ เพิ่ม Work Coil เครื่อง ' + mc : '+ เพิ่ม Work Coil')}</button>`;
   }).join('');
+}
+// เพิ่ม/แก้ชื่อ/ลบ เครื่องผลิตของทะเบียน Work Coil (ผู้ใช้ขอ 23 ธ.ค. 69)
+// แก้ชื่อ = Work Coil ของเครื่องนั้นย้ายตามชื่อใหม่ · ลบได้เฉพาะเครื่องที่ไม่มี Work Coil
+function coilMachineNameOk(name, except) {
+  if (!name) return false;
+  if (coilMachines().some(m => m.toUpperCase() === name.toUpperCase() && m !== except)) { alert('มีเครื่อง ' + name + ' อยู่แล้ว'); return false; }
+  return true;
+}
+function addCoilMachine() {
+  if (!canEditPlan()) return;
+  const name = (prompt('ชื่อเครื่องผลิตที่จะเพิ่ม (เช่น P5)') || '').trim().toUpperCase();
+  if (!coilMachineNameOk(name)) return;
+  withCloudRetry(() => {
+    const list = coilMachines();
+    if (!list.includes(name)) list.push(name);
+    coilMachineList = list;
+    persistState();
+    selectedCoilMachine = name; selectedCoilId = null;
+    renderCoilTable(pageState.coil = 1);
+  });
+}
+function renameCoilMachine(mc) {
+  if (!canEditPlan()) return;
+  const name = (prompt('แก้ชื่อเครื่อง ' + mc + ' เป็น', mc) || '').trim().toUpperCase();
+  if (!name || name === mc || !coilMachineNameOk(name, mc)) return;
+  const n = (toolingData.coil || []).filter(r => coilMachineOf(r) === mc).length;
+  if (n && !confirm('Work Coil ' + n + ' ตัวของเครื่อง ' + mc + ' จะย้ายไปเป็นเครื่อง ' + name + ' ด้วย — ยืนยัน?')) return;
+  withCloudRetry(() => {
+    coilMachineList = coilMachines().map(m => m === mc ? name : m);
+    (toolingData.coil || []).forEach(r => { if (coilMachineOf(r) === mc) r.machine = name; });
+    persistState();
+    if (selectedCoilMachine === mc) selectedCoilMachine = name;
+    renderCoilTable(pageState.coil || 1);
+  });
+}
+function deleteCoilMachine(mc) {
+  if (!canEditPlan()) return;
+  const n = (toolingData.coil || []).filter(r => coilMachineOf(r) === mc).length;
+  if (n) { alert('เครื่อง ' + mc + ' ยังมี Work Coil ' + n + ' ตัว — ย้ายหรือลบ Work Coil ออกก่อน'); return; }
+  if (!confirm('ลบเครื่อง ' + mc + ' ออกจากทะเบียน Work Coil?')) return;
+  withCloudRetry(() => {
+    coilMachineList = coilMachines().filter(m => m !== mc);
+    persistState();
+    if (selectedCoilMachine === mc) selectedCoilMachine = null;
+    renderCoilTable(pageState.coil || 1);
+  });
 }
 function selectCoilMachine(mc) {
   selectedCoilMachine = (mc === null || selectedCoilMachine === mc) ? null : mc;
