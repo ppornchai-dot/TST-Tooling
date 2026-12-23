@@ -2706,7 +2706,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.3';
+const APP_BUILD = '2026-12-23.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -10104,8 +10104,12 @@ function renderDashboardSimpleToolingPanel(key, name) {
   if (!el) return;
   // ใบเลื่อยใช้สถานะที่แสดง (อิงระบบผลิต/งานลับคม) ให้ตรงกับคอลัมน์สถานะในทะเบียน
   const items = key === 'saw' ? sawItemsWithEffectiveStatus() : ((toolingData || {})[key] || []);
+  if (key === 'coil') {
+    if (prodSawLive && prodSawLive.status === 'idle') loadProdSawUsage(false);   // ยอดผลิตของ Coil คิดจากรอบใบเลื่อย
+    el.innerHTML = coilDashboardPanelHtml(items);
+    return;
+  }
   if (!items.length) { el.innerHTML = dashEmptyToolingHtml(key, name); return; }
-  if (key === 'coil') { el.innerHTML = coilDashboardPanelHtml(items); return; }
   if (key === 'saw' && prodSawLive && prodSawLive.status === 'idle') {
     loadProdSawUsage(false);
     if (prodSawLive.status === 'loading') return;   // loadProdSawUsage วาดแผงนี้ไปแล้ว
@@ -26017,15 +26021,180 @@ function coilInUseCardHtml() {
     <span style="margin-left:auto;font-size:12px;color:var(--text-3);">${list.length} ตัว</span></div>
     <div style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;">${body}</div></div>`;
 }
+// ─── Dashboard แท็บ Work Coil — เรียงการ์ดแบบเดียวกับแท็บ Roll SQ (ผู้ใช้ขอ 23 ธ.ค. 69) ───
+// KPI งานซ่อม → กำลังซ่อม → กำลังใช้งาน → พร้อมใช้งาน → ครบอายุ/ใกล้ครบ → รอซ่อม → สรุปตาม Size
+// การ์ดสถานะแบ่งคอลัมน์ตามเครื่อง แล้วแบ่งกลุ่มตาม Size ในคอลัมน์ (เหมือนการ์ดชุด Roll SQ)
+const COIL_NO_MACHINE_COL = 'ยังไม่ระบุเครื่อง';
+function coilColumnOf(r) {
+  const m = coilMachineOf(r);
+  if (m) return m;
+  const bound = coilSizeOf(r) ? (() => { try { return sqSizeMachinesFor(coilSizeOf(r)); } catch (e) { return []; } })() : [];
+  return bound.length === 1 ? bound[0] : COIL_NO_MACHINE_COL;
+}
+// ครบอายุ = ยอดผลิตถึงอายุใช้งาน หรือตั้งสถานะหมดอายุ · ใกล้ครบ = ใช้ไปตั้งแต่ 85%
+function coilLifeState(r) {
+  if (String(r.status || '') === 'หมดอายุ') return 'over';
+  const p = coilLifePct(r);
+  return p == null ? '' : p >= 100 ? 'over' : p >= 85 ? 'near' : '';
+}
+function coilDashRowHtml(r, color, bg) {
+  const pct = coilLifePct(r);
+  const pc = pct == null ? 'var(--text-3)' : pct >= 100 ? 'var(--red)' : pct >= 85 ? 'var(--amber)' : 'var(--green)';
+  const idx = (toolingData.coil || []).indexOf(r);
+  return `<div onclick="${jsCallAttr('goToCoilInRegistry', idx)}" title="เปิดในทะเบียน Work Coil"
+      style="display:flex;align-items:center;gap:8px;padding:7px 10px;margin-bottom:5px;border-radius:8px;cursor:pointer;
+             background:${bg};border-left:3px solid ${color};">
+      <b style="font-size:13.5px;color:var(--text-1);white-space:nowrap;">${escapeHtmlAttr(r.id || '—')}</b>
+      <span style="font-size:11.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">${
+        escapeHtmlAttr(r.installDate ? 'เริ่มใช้ ' + coilFmtDate(r.installDate) : '')}</span>
+      <span style="margin-left:auto;font-size:12px;font-weight:800;color:${pc};white-space:nowrap;">${coilUsageTon(r) == null ? '' : escapeHtmlAttr(coilUsageText(r)) + ' ตัน' + (pct == null ? '' : ' · ' + pct.toFixed(0) + '%')}</span>
+    </div>`;
+}
+function coilMachineGridHtml(list, color, bg) {
+  const cols = ROLL_MACHINES.slice();
+  list.forEach(r => { const c = coilColumnOf(r); if (!cols.includes(c) && c !== COIL_NO_MACHINE_COL) cols.push(c); });
+  const columns = cols.map(m => [m, list.filter(r => coilColumnOf(r) === m)]);
+  const rest = list.filter(r => coilColumnOf(r) === COIL_NO_MACHINE_COL);
+  if (rest.length) columns.push([COIL_NO_MACHINE_COL, rest]);
+  return `<div class="dash-rollinuse-grid" style="display:grid;grid-template-columns:repeat(${columns.length},1fr);gap:16px;">
+    ${columns.map(([label, col]) => `<div>
+      ${rollSetSectionHeaderHtml(label === COIL_NO_MACHINE_COL ? label : 'เครื่อง ' + label, col.length, label === COIL_NO_MACHINE_COL ? C_SLATE : C_BLUE)}
+      ${col.length ? (() => {
+        const bySize = new Map();
+        col.forEach(r => { const k = coilSizeOf(r) || 'ไม่ระบุ Size'; if (!bySize.has(k)) bySize.set(k, []); bySize.get(k).push(r); });
+        const order = coilSizeGroups().map(([sz]) => sz || 'ไม่ระบุ Size');
+        return [...bySize.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([size, g]) =>
+          dashSqSizeHeadHtml(size, g.length).replace(/ ชุด<\/span>/, ' ตัว</span>') + g.map(r => coilDashRowHtml(r, color, bg)).join('')).join('');
+      })() : '<div style="padding:4px;color:var(--text-3);font-size:12px;">ไม่มี</div>'}
+    </div>`).join('')}
+  </div>`;
+}
+// การ์ดตามสถานะ — groups: [{ label, color, bg, list }] หลายกลุ่มคั่นด้วยแถบสีแบบการ์ด SQ รอแต่ง
+function coilStatusCardHtml(title, color, groups, emptyText, maxHeight) {
+  const total = groups.reduce((n, g) => n + g.list.length, 0);
+  const sub = groups.length > 1 ? groups.filter(g => g.list.length).map(g => g.label + ' ' + g.list.length).join(' · ') : '';
+  const body = !total ? `<div style="padding:22px 14px;text-align:center;color:var(--text-3);font-size:13px;">${escapeHtmlAttr(emptyText)}<br>
+      <span style="font-size:11.5px;">ตั้งสถานะของ Work Coil ได้ที่หน้าทะเบียน Work Coil</span></div>`
+    : groups.filter(g => g.list.length).map(g => `
+      ${groups.length > 1 ? `<div style="display:flex;align-items:center;gap:8px;padding:8px 14px;background:${g.bg};border-left:3px solid ${g.color};margin-bottom:4px;">
+        <span style="width:9px;height:9px;border-radius:50%;background:${g.color};"></span>
+        <b style="font-size:13px;color:${g.color};">${escapeHtmlAttr(g.label)}</b>
+        <span style="margin-left:auto;font-size:12px;font-weight:700;color:${g.color};">${g.list.length} ตัว</span></div>` : ''}
+      <div style="padding:2px 14px 10px;${maxHeight ? 'max-height:' + maxHeight + 'px;overflow-y:auto;' : ''}">${coilMachineGridHtml(g.list, g.color, g.bg)}</div>`).join('');
+  return `<div class="card" style="margin-bottom:18px;">
+    <div class="card-header">
+      <span class="card-title" style="font-size:17px;color:${color};display:inline-flex;align-items:center;gap:8px;">
+        <span style="width:11px;height:11px;border-radius:50%;background:${color};flex-shrink:0;"></span>${escapeHtmlAttr(title)}</span>
+      <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${color};">${total}</b> ตัว${sub ? ' (' + escapeHtmlAttr(sub) + ')' : ''}</span>
+    </div>
+    <div style="padding:6px 0;">${body}</div></div>`;
+}
+// งานซ่อมตามแผนที่ยังไม่เสร็จ แยกรายตัว (เกณฑ์เดียวกับการ์ดใบเลื่อยกำลังลับ) + ตัวที่ซ่อมเสร็จวันนี้
+function coilWorkingCardHtml() {
+  const accent = 'var(--amber)', accentBg = 'var(--amber-dim)';
+  const today = dailyTodayIso();
+  const reg = toolingData.coil || [];
+  const label = r => [r.id, coilSizeOf(r)].filter(Boolean).join(' · ') || '—';
+  const entries = [];
+  (planTasks || []).forEach(t => {
+    if (!t || t.workType !== 'coil' || t.otherWork) return;
+    const d = taskDisplayDate(t);
+    if ((dailyStatusByDate[d] || {})[t.id] === 'done') return;
+    const pieces = (dailyPieceStatus[d] || {})[t.id] || {};
+    const late = d < today && !taskRemainderScheduledAhead(t, i => (pieces[i] || {}).status === 'done');
+    const scoped = getMatchingRollsForPlan(t.rollSet, t.rollColor);
+    (t.rollIds || []).forEach(i => {
+      const entry = pieces[i] || {};
+      if (entry.status === 'done') return;
+      const r = reg[i] || scoped[i] || { id: String(i) };
+      const started = entry.status === 'in_progress' || entry.status === 'paused';
+      const cat = late ? 'late' : (started ? 'doing' : 'wait');
+      entries.push({ set: label(r), colorLabel: r.machine ? 'เครื่อง ' + r.machine : '', dot: null, cat, unit: 'ตัว',
+        done: 0, total: 1, remainAmt: 1, doing: cat === 'doing' ? 1 : 0, active: entry.status === 'in_progress', activeLabel: 'กำลังซ่อม',
+        firstDate: d, dayCount: 1, taskId: t.id, taskDate: d, workType: 'coil',
+        badge: cat === 'doing' ? (entry.status === 'paused' ? '⏸ พักงาน' : 'กำลังซ่อม') : (cat === 'late' ? 'ค้าง' : 'รอทำ'),
+        detailNote: [started && entry.startTime ? 'เริ่ม ' + entry.startTime : '', planPieceTimeText(t, i, pieceMinutesOfTask(t, i, scoped)),
+          t.workerId ? workerName(t.workerId) : ''].filter(Boolean).map(escapeHtmlAttr).join(' · '),
+        sortKey: planPieceStartKey(t, i) || d });
+    });
+  });
+  entries.sort((a, b) => String(a.sortKey).localeCompare(String(b.sortKey)));
+  dashDonePiecesToday('coil').forEach(({ t, d, idx, entry }) => {
+    const r = reg[idx] || { id: String(idx) };
+    const wm = pieceWorkedMinutes(t, entry);
+    entries.push({ set: label(r), colorLabel: r.machine ? 'เครื่อง ' + r.machine : '', dot: null, cat: 'done', unit: 'ตัว',
+      done: 1, total: 1, doing: 0, remainAmt: 0, firstDate: d, dayCount: 1, taskId: t.id, taskDate: d, workType: 'coil', badge: '✓ เสร็จ',
+      detailNote: [entry.startTime && entry.endTime ? 'เริ่ม ' + entry.startTime + ' – จบ ' + entry.endTime : '', wm != null ? 'รวม ' + fmtHrMinTh(wm) : '',
+        entry.doneBy || (t.workerId ? workerName(t.workerId) : '')].filter(Boolean).map(escapeHtmlAttr).join(' · ') });
+  });
+  const all = entries.concat(getWorkingRollEntries('coil').filter(e => e.insert), dashDoneTodayEntries('coil').filter(e => e.insert));
+  return `<div class="card" style="margin-bottom:18px;">
+    <div class="card-header">
+      <span class="card-title" style="font-size:17px;color:${accent};display:inline-flex;align-items:center;gap:8px;">
+        <span style="width:11px;height:11px;border-radius:50%;background:${accent};"></span>Work Coil กำลังซ่อม</span>${dashOtChipHtml('coil')}
+      <span style="margin-left:auto;font-size:12px;color:var(--text-3);"><b style="color:${accent};">${all.filter(e => e.cat !== 'done').length}</b> ตัว${escapeHtmlAttr(dashWorkingCountNote(all))}</span>
+    </div>
+    <div style="padding:4px 14px 10px;">
+      ${all.length ? dashWorkingGroupsHtml(all, accent, accentBg, 'ตัว')
+        : '<div style="padding:14px;text-align:center;color:var(--text-3);font-size:13px;">ยังไม่มี Work Coil ที่กำลังซ่อมหรือวางแผนซ่อมไว้</div>'}
+    </div></div>`;
+}
+function coilSizeSummaryCardHtml(items) {
+  const rows = coilSizeGroups().map(([size, list]) => {
+    const live = list.filter(r => r.status !== 'ยกเลิกใช้งาน');
+    const cnt = st => live.filter(r => r.status === st).length;
+    const pcts = live.map(coilLifePct).filter(p => p != null);
+    const maxP = pcts.length ? Math.max(...pcts) : null;
+    const pc = maxP == null ? 'var(--text-3)' : maxP >= 100 ? 'var(--red)' : maxP >= 85 ? 'var(--amber)' : 'var(--green)';
+    const zero = n => n ? n : '<span class="muted">0</span>';
+    return `<tr>
+      <td><b>${escapeHtmlAttr(size || 'ไม่ระบุ Size')}</b></td>
+      <td style="text-align:right;font-weight:800;">${live.length}</td>
+      <td style="text-align:right;color:var(--inuse);font-weight:700;">${zero(cnt('กำลังใช้งาน'))}</td>
+      <td style="text-align:right;color:var(--green);font-weight:700;">${zero(cnt('พร้อมใช้'))}</td>
+      <td style="text-align:right;color:var(--amber);font-weight:700;">${zero(cnt('รอซ่อม'))}</td>
+      <td style="text-align:right;color:var(--red);font-weight:700;">${zero(cnt('หมดอายุ') + cnt('มีปัญหา'))}</td>
+      <td style="text-align:right;font-weight:800;color:${pc};">${maxP == null ? '—' : maxP.toFixed(0) + '%'}</td>
+    </tr>`;
+  }).join('');
+  return `<div class="card"><div class="card-header"><span class="card-title" style="font-size:16px;">สรุปตาม Size Work Coil</span></div>
+    <div style="padding:0;overflow-x:auto;"><table>
+      <thead><tr><th>Size</th><th style="text-align:right;">ทั้งหมด</th><th style="text-align:right;">กำลังใช้งาน</th><th style="text-align:right;">พร้อมใช้</th>
+        <th style="text-align:right;">รอซ่อม</th><th style="text-align:right;">หมดอายุ / มีปัญหา</th><th style="text-align:right;" title="ตัวที่ใช้ไปมากที่สุดของ Size นี้">ใช้อายุไปสูงสุด</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:var(--text-3);padding:20px 0;">ยังไม่มี Size</td></tr>'}</tbody>
+    </table></div></div>`;
+}
 function coilDashboardPanelHtml(items) {
-  const { ready, expired, total } = toolingStatusCounts(items);
-  const waiting = items.filter(r => r.status === 'รอซ่อม').length;
-  return `<div class="kpi-grid">
-      ${dashMiniKpi('Work Coil ทั้งหมด', total.toLocaleString(), 'var(--accent)', '')}
-      ${dashMiniKpi('พร้อมใช้ / กำลังใช้งาน', ready.toLocaleString(), 'var(--green)', total ? Math.round(ready / total * 100) + '% ของทั้งหมด' : '')}
-      ${dashMiniKpi('รอซ่อม', waiting.toLocaleString(), 'var(--amber)', '')}
-      ${dashMiniKpi('หมดอายุ / มีปัญหา', expired.toLocaleString(), 'var(--red)', '')}
-    </div>` + dashWorkKpiGridHtml(['coil'], 'ตัว', 'งานซ่อม Work Coil') + coilInUseCardHtml() + coilLifeCardHtml('อายุ Work Coil');
+  const live = items.filter(r => r.status !== 'ยกเลิกใช้งาน');
+  const lifeOver = live.filter(r => coilLifeState(r) === 'over');
+  const lifeNear = live.filter(r => coilLifeState(r) === 'near');
+  return dashWorkKpiGridHtml(['coil'], 'ตัว', 'งานซ่อม Work Coil')
+    + coilWorkingCardHtml()
+    + coilStatusCardHtml('Work Coil กำลังใช้งาน', 'var(--inuse)',
+        [{ label: 'กำลังใช้งาน', color: 'var(--inuse)', bg: 'var(--inuse-dim)', list: live.filter(r => r.status === 'กำลังใช้งาน') }],
+        'ยังไม่มี Work Coil ที่กำลังใช้งาน')
+    + coilStatusCardHtml('Work Coil พร้อมใช้งาน', 'var(--green)',
+        [{ label: 'พร้อมใช้งาน', color: 'var(--green)', bg: 'var(--green-dim)', list: live.filter(r => r.status === 'พร้อมใช้') }],
+        'ยังไม่มี Work Coil ที่พร้อมใช้งาน', 420)
+    + coilStatusCardHtml('Work Coil ครบอายุ / ใกล้ครบอายุ', 'var(--red)',
+        [{ label: 'ครบอายุ', color: 'var(--red)', bg: 'var(--red-dim)', list: lifeOver },
+         { label: 'ใกล้ครบอายุ (ใช้ไป 85% ขึ้นไป)', color: 'var(--amber)', bg: 'var(--amber-dim)', list: lifeNear }],
+        'ยังไม่มี Work Coil ที่ครบหรือใกล้ครบอายุ')
+    + coilStatusCardHtml('Work Coil รอซ่อม', 'var(--red)',
+        [{ label: 'รอซ่อม', color: 'var(--red)', bg: 'var(--red-dim)', list: live.filter(r => r.status === 'รอซ่อม') },
+         { label: 'มีปัญหา', color: 'var(--amber)', bg: 'var(--amber-dim)', list: live.filter(r => r.status === 'มีปัญหา') }],
+        'ยังไม่มี Work Coil ที่รอซ่อม')
+    + coilSizeSummaryCardHtml(items);
+}
+// กดจากการ์ด → เปิดทะเบียน Work Coil ที่ Size ของตัวนั้น แล้วเปิดฟอร์มแก้ไข (ถ้าแก้ได้)
+function goToCoilInRegistry(idx) {
+  const r = (toolingData.coil || [])[idx];
+  if (!r) return;
+  showPage('registry');
+  switchRegTab('coil');
+  selectedCoilSize = coilSizeOf(r);
+  renderCoilTable(pageState.coil = 1);
+  if (canEditPlan()) editCoil(idx);
 }
 function coilRerenderViews() {
   if (document.getElementById('tbody-coil')) renderCoilTable(pageState.coil || 1);
