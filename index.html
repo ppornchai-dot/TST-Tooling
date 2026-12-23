@@ -1292,6 +1292,13 @@ canvas{display:block;}
           มีดสลิตเตอร์
           <span class="reg-tab-count" id="dash-cnt-slitter">—</span>
         </button>
+        <button class="reg-tab" onclick="switchDashTab('coil')">
+          <span class="reg-tab-icon" style="background:rgba(8,145,178,.16);color:#0891b2;">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h3M19 12h3"/><path d="M5 12c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5zm6 0c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5z"/></svg>
+          </span>
+          Work Coil
+          <span class="reg-tab-count" id="dash-cnt-coil">—</span>
+        </button>
       </div>
       <!-- งานค้างจากวันก่อน — อยู่ใต้แถบแท็บ เพราะแสดงเฉพาะงานของแท็บที่เลือก (ดู renderDashboardLeftoverAlert) -->
       <div id="dash-leftover-alert" style="display:none;margin-top:14px;"></div>
@@ -1465,6 +1472,7 @@ canvas{display:block;}
       <div class="dash-panel" id="dashpanel-sq"></div>
       <div class="dash-panel" id="dashpanel-saw"></div>
       <div class="dash-panel" id="dashpanel-slitter"></div>
+      <div class="dash-panel" id="dashpanel-coil"></div>
 
     </div><!-- /dashboard -->
 
@@ -1503,6 +1511,13 @@ canvas{display:block;}
           </span>
           มีดสลิตเตอร์
           <span class="reg-tab-count reg-tab-count-red" id="cnt-slitter">103</span>
+        </button>
+        <button class="reg-tab" onclick="switchRegTab('coil')">
+          <span class="reg-tab-icon" style="background:rgba(8,145,178,.16);color:#0891b2;">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h3M19 12h3"/><path d="M5 12c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5zm6 0c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5z"/></svg>
+          </span>
+          Work Coil
+          <span class="reg-tab-count" id="cnt-coil">—</span>
         </button>
         <div style="flex:1;"></div>
         <div class="search-bar" style="width:240px;margin-bottom:0;">
@@ -1712,6 +1727,28 @@ canvas{display:block;}
         </div>
       </div>
 
+      <!-- ── TAB: Work Coil (เพิ่ม 23 ธ.ค. 69) — ยอดผลิตคิดจากยอดผลิตของเครื่องตั้งแต่วันที่เริ่มใช้ ── -->
+      <div class="reg-panel" id="regpanel-coil">
+        <div class="reg-kpi-row" id="coil-kpi-row"></div>
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">รายการ Work Coil</span>
+            <button class="btn btn-primary btn-sm" onclick="openAddCoil()">+ เพิ่ม Work Coil</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>เครื่องผลิต</th><th>รหัส</th><th>ขนาด / รุ่น</th><th>เริ่มใช้</th>
+                <th style="text-align:right;" title="ยอดตั้งต้น + ยอดผลิตของเครื่องตั้งแต่วันที่เริ่มใช้ (จากระบบผลิต)">ยอดผลิต (ตัน)</th>
+                <th style="text-align:right;">อายุ (ตัน)</th><th style="text-align:right;">เวลาซ่อม (นาที)</th><th>สถานะ</th><th>หมายเหตุ</th><th></th>
+              </tr></thead>
+              <tbody id="tbody-coil"></tbody>
+            </table>
+          </div>
+          <div class="tbl-footer" id="footer-coil"></div>
+        </div>
+      </div>
+
     </div>
 
 
@@ -1756,6 +1793,13 @@ canvas{display:block;}
           </span>
           มีดสลิตเตอร์
           <span class="reg-tab-count" id="pw-cnt-slitter">—</span>
+        </button>
+        <button class="reg-tab" onclick="switchProdWeightTab('coil')">
+          <span class="reg-tab-icon" style="background:rgba(8,145,178,.16);color:#0891b2;">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h3M19 12h3"/><path d="M5 12c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5zm6 0c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5z"/></svg>
+          </span>
+          Work Coil
+          <span class="reg-tab-count" id="pw-cnt-coil">—</span>
         </button>
       </div>
       <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:14px;margin-bottom:6px;">
@@ -1828,6 +1872,13 @@ canvas{display:block;}
           </span>
           มีดสลิตเตอร์
           <span class="reg-tab-count" id="iu-cnt-slitter">—</span>
+        </button>
+        <button class="reg-tab" onclick="switchInUseTab('coil')">
+          <span class="reg-tab-icon" style="background:rgba(8,145,178,.16);color:#0891b2;">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h3M19 12h3"/><path d="M5 12c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5zm6 0c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5z"/></svg>
+          </span>
+          Work Coil
+          <span class="reg-tab-count" id="iu-cnt-coil">—</span>
         </button>
       </div>
       <!-- แท็บ Roll (ของเดิมทั้งหมด) -->
@@ -1939,6 +1990,13 @@ canvas{display:block;}
           </span>
           มีดสลิตเตอร์
           <span class="reg-tab-count" id="rl-cnt-slitter">—</span>
+        </button>
+        <button class="reg-tab" onclick="switchRollLifeTab('coil')">
+          <span class="reg-tab-icon" style="background:rgba(8,145,178,.16);color:#0891b2;">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h3M19 12h3"/><path d="M5 12c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5zm6 0c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5z"/></svg>
+          </span>
+          Work Coil
+          <span class="reg-tab-count" id="rl-cnt-coil">—</span>
         </button>
       </div>
       <!-- แท็บ Roll (ของเดิมทั้งหมด) -->
@@ -2252,6 +2310,9 @@ canvas{display:block;}
         <button class="reg-tab history-type-btn" data-histtype="slitter" aria-pressed="false" onclick="switchHistoryType('slitter')">
           <span class="reg-tab-icon" style="background:var(--red-dim);color:var(--red);">⚯</span>
           ลับคมมีดสลิตเตอร์ <span class="reg-tab-count history-type-count" data-count-for="slitter"></span></button>
+        <button class="reg-tab history-type-btn" data-histtype="coil" aria-pressed="false" onclick="switchHistoryType('coil')">
+          <span class="reg-tab-icon" style="background:rgba(8,145,178,.16);color:#0891b2;">➰</span>
+          ซ่อม Work Coil <span class="reg-tab-count history-type-count" data-count-for="coil"></span></button>
       </div>
 
       <!-- เอาปุ่มเปิด/ปิดปฏิทินออกแล้ว (ผู้ใช้ขอ 26 พ.ย. 69) — ปฏิทินแสดงตลอด -->
@@ -2337,6 +2398,13 @@ canvas{display:block;}
           </span>
           มีดสลิตเตอร์
           <span class="reg-tab-count" id="pd-cnt-slitter">—</span>
+        </button>
+        <button class="reg-tab" onclick="switchPendingTab('coil')">
+          <span class="reg-tab-icon" style="background:rgba(8,145,178,.16);color:#0891b2;">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h3M19 12h3"/><path d="M5 12c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5zm6 0c0-3 1.5-5 3-5s3 2 3 5-1.5 5-3 5-3-2-3-5z"/></svg>
+          </span>
+          Work Coil
+          <span class="reg-tab-count" id="pd-cnt-coil">—</span>
         </button>
       </div>
 
@@ -2625,7 +2693,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-22.6';
+const APP_BUILD = '2026-12-23.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4154,11 +4222,11 @@ function switchInUseTab(key) {
   if (pRoll) pRoll.style.display = key === 'roll' ? '' : 'none';
   if (pTool) pTool.style.display = key === 'roll' ? 'none' : '';
   if (key === 'sq') loadProdSqInUse(false);
-  if (key === 'saw') loadProdSawUsage(false);
+  if (key === 'saw' || key === 'coil') loadProdSawUsage(false);
   renderInUseToolingTab();
 }
 function renderInUseTabCounts() {
-  ['roll', 'sq', 'saw', 'slitter'].forEach(k => {
+  ['roll', 'sq', 'saw', 'slitter', 'coil'].forEach(k => {
     const el = document.getElementById('iu-cnt-' + k);
     if (el && typeof dashToolingCount === 'function') el.textContent = dashToolingCount(k).toLocaleString();
   });
@@ -4334,6 +4402,7 @@ function renderInUseToolingTab() {
   else if (inUseTab === 'saw') el.innerHTML = (prodSawInUseCardHtml()
     || '<div class="card"><div style="text-align:center;color:var(--text-3);font-size:13px;padding:24px 0;">ยังไม่ได้เชื่อมระบบผลิต</div></div>')
     + toolingCalendarCardHtml('saw');
+  else if (inUseTab === 'coil') el.innerHTML = coilInUseCardHtml();
   else el.innerHTML = `<div class="card"><div style="text-align:center;color:var(--text-3);font-size:13px;padding:24px 0;">
     ระบบผลิตยังไม่มีข้อมูลการใช้มีดสลิตเตอร์ และทะเบียนยังไม่มีรายการ</div></div>`;
 }
@@ -6417,6 +6486,7 @@ const TOOLING_STATUS_CATEGORIES = [
   { key: 'sq',      name: 'Roll SQ' },
   { key: 'saw',     name: 'ใบเลื่อย' },
   { key: 'slitter', name: 'มีดสลิตเตอร์' },
+  { key: 'coil',    name: 'Work Coil' },
 ];
 function toolingStatusCounts(items) {
   const ready = items.filter(r => r.status === 'พร้อมใช้' || r.status === 'ใช้งานอยู่' || r.status === 'พร้อมใช้งาน' || r.status === 'กำลังใช้งาน').length;
@@ -6551,8 +6621,9 @@ function switchRegTab(key) {
   });
   const panel = document.getElementById('regpanel-' + key);
   if (panel) panel.classList.add('active');
-  // เปิดทะเบียนใบเลื่อย = ดึงยอดตัดจากระบบผลิต (ข้ามถ้าเพิ่งดึงไป)
-  if (key === 'saw') loadProdSawUsage(false);
+  // เปิดทะเบียนใบเลื่อย / Work Coil = ดึงยอดจากระบบผลิต (ข้ามถ้าเพิ่งดึงไป)
+  if (key === 'saw' || key === 'coil') loadProdSawUsage(false);
+  if (key === 'coil') renderCoilTable(pageState.coil || 1);
 }
 
 // ─── DASHBOARD: แท็บหมวด Tooling (Roll / Roll SQ / ใบเลื่อย / มีดสลิตเตอร์) ────
@@ -6567,13 +6638,13 @@ function switchDashTab(key) {
     const on = (t.getAttribute('onclick') || '').includes("'" + key + "'");
     t.classList.toggle('active', on);
   });
-  ['roll', 'sq', 'saw', 'slitter'].forEach(k => {
+  ['roll', 'sq', 'saw', 'slitter', 'coil'].forEach(k => {
     const p = document.getElementById('dashpanel-' + k);
     if (p) p.classList.toggle('active', k === key);
   });
   // เปิดแท็บ Roll SQ / ใบเลื่อย = ดึงจากระบบผลิต (ข้ามถ้าเพิ่งดึงไป ดู PROD_SQ_MIN_AGE_MS)
   if (key === 'sq') loadProdSqInUse(false);
-  if (key === 'saw') loadProdSawUsage(false);
+  if (key === 'saw' || key === 'coil') loadProdSawUsage(false);
   renderDashboardToolingPanels();
   // แถบงานค้างแสดงเฉพาะงานของแท็บนี้
   if (typeof refreshLeftoverWatch === 'function') refreshLeftoverWatch();
@@ -6585,7 +6656,7 @@ function dashToolingCount(key) {
   return ((toolingData || {})[key] || []).length;
 }
 function renderDashboardTabCounts() {
-  ['roll', 'sq', 'saw', 'slitter'].forEach(k => {
+  ['roll', 'sq', 'saw', 'slitter', 'coil'].forEach(k => {
     const el = document.getElementById('dash-cnt-' + k);
     if (el) el.textContent = dashToolingCount(k).toLocaleString();
   });
@@ -7849,6 +7920,8 @@ function loadProdSawUsage(force) {
 }
 function rerenderProdSawViews() {
   if (document.getElementById('tbody-saw')) renderSawTable(pageState.saw || 1);
+  // Work Coil คิดยอดผลิตจากรอบใบเลื่อยของเครื่อง — ได้ข้อมูลใหม่ก็วาดใหม่ด้วย
+  try { coilRerenderViews(); } catch (e) { console.error('coilRerenderViews', e); }
   if (dashTab === 'saw') renderDashboardSimpleToolingPanel('saw', 'ใบเลื่อย');
   if (typeof inUseTab !== 'undefined' && inUseTab === 'saw' && currentPage === 'inuse') renderInUseToolingTab();
   // ฟอร์มวางแผนลับคมที่เปิดอยู่ — รายการให้เลือกขึ้นกับสถานะรอลับคม
@@ -8959,7 +9032,7 @@ function switchProdWeightTab(key) {
   renderProdWeight();
 }
 function renderProdWeightTabCounts() {
-  ['roll', 'sq', 'saw', 'slitter'].forEach(k => {
+  ['roll', 'sq', 'saw', 'slitter', 'coil'].forEach(k => {
     const el = document.getElementById('pw-cnt-' + k);
     if (el && typeof dashToolingCount === 'function') el.textContent = dashToolingCount(k).toLocaleString();
   });
@@ -9050,6 +9123,7 @@ async function renderProdWeightTooling(force) {
     el.innerHTML = `<div class="card">${msg('ระบบผลิตยังไม่มีข้อมูลการใช้มีดสลิตเตอร์ — ยังแสดงน้ำหนักผลิตของหมวดนี้ไม่ได้')}</div>`;
     return;
   }
+  if (kind === 'coil') { loadProdSawUsage(false); el.innerHTML = coilLifeCardHtml('ยอดผลิตของ Work Coil'); return; }
   if (!PROD_SQ_PROXY_URL) { el.innerHTML = `<div class="card">${msg('ยังไม่ได้เชื่อมระบบผลิต')}</div>`; return; }
   el.innerHTML = `<div class="card">${msg('กำลังโหลดยอดผลิตจากระบบผลิต...')}</div>`;
   let data;
@@ -9230,11 +9304,11 @@ function switchRollLifeTab(key) {
   const pTool = document.getElementById('rl-panel-tooling');
   if (pRoll) pRoll.style.display = key === 'roll' ? '' : 'none';
   if (pTool) pTool.style.display = key === 'roll' ? 'none' : '';
-  if (key === 'saw') loadProdSawUsage(false);
+  if (key === 'saw' || key === 'coil') loadProdSawUsage(false);
   renderRollLife();
 }
 function renderRollLifeTabCounts() {
-  ['roll', 'sq', 'saw', 'slitter'].forEach(k => {
+  ['roll', 'sq', 'saw', 'slitter', 'coil'].forEach(k => {
     const el = document.getElementById('rl-cnt-' + k);
     if (el && typeof dashToolingCount === 'function') el.textContent = dashToolingCount(k).toLocaleString();
   });
@@ -9277,6 +9351,7 @@ function renderToolingLife() {
     el.innerHTML = `<div class="card">${msg('ระบบผลิตยังไม่มีข้อมูลการใช้มีดสลิตเตอร์ และทะเบียนยังไม่มีรายการ — ยังคิดอายุของหมวดนี้ไม่ได้')}</div>`;
     return;
   }
+  if (kind === 'coil') { loadProdSawUsage(false); el.innerHTML = coilLifeCardHtml('อายุ Work Coil'); return; }
   const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return Number.isFinite(n) ? n : null; };
   const th = (t, right, title) => `<th style="${right ? 'text-align:right;' : ''}"${title ? ` title="${escapeHtmlAttr(title)}"` : ''}>${t}</th>`;
 
@@ -10017,6 +10092,7 @@ function renderDashboardSimpleToolingPanel(key, name) {
   // ใบเลื่อยใช้สถานะที่แสดง (อิงระบบผลิต/งานลับคม) ให้ตรงกับคอลัมน์สถานะในทะเบียน
   const items = key === 'saw' ? sawItemsWithEffectiveStatus() : ((toolingData || {})[key] || []);
   if (!items.length) { el.innerHTML = dashEmptyToolingHtml(key, name); return; }
+  if (key === 'coil') { el.innerHTML = coilDashboardPanelHtml(items); return; }
   if (key === 'saw' && prodSawLive && prodSawLive.status === 'idle') {
     loadProdSawUsage(false);
     if (prodSawLive.status === 'loading') return;   // loadProdSawUsage วาดแผงนี้ไปแล้ว
@@ -10201,6 +10277,7 @@ function renderDashboardToolingPanels() {
   if (dashTab === 'sq') renderDashboardSqPanel();
   else if (dashTab === 'saw') renderDashboardSimpleToolingPanel('saw', 'ใบเลื่อย');
   else if (dashTab === 'slitter') renderDashboardSimpleToolingPanel('slitter', 'มีดสลิตเตอร์');
+  else if (dashTab === 'coil') renderDashboardSimpleToolingPanel('coil', 'Work Coil');
   // หน้า Tooling กำลังใช้งาน ใช้การ์ดตัวเดียวกัน — อัปเดตไปพร้อมกัน (ทั้งตอนได้ข้อมูลระบบผลิตและตอนแก้ทะเบียน)
   if (typeof inUseTab !== 'undefined' && inUseTab && inUseTab !== 'roll' && typeof currentPage !== 'undefined'
       && currentPage === 'inuse') renderInUseToolingTab();
@@ -10579,6 +10656,37 @@ const MODAL_FORMS = {
           <div id="f-saw-grind-note" style="font-size:11px;color:var(--text-3);margin-top:4px;line-height:1.5;"></div></div>
       </div>`
   },
+  coil: {
+    title: 'เพิ่ม Work Coil ใหม่',
+    // ทุกช่องมี id — ยอดผลิตคิดจากเครื่องผลิตตั้งแต่วันที่เริ่มใช้ (ดู coilUsageTon)
+    fields: `
+      <div class="modal-row three">
+        <div class="form-group"><label class="form-label">เครื่องผลิต</label>
+          <select class="form-select" id="f-coil-machine">
+            <option value="">— เลือกเครื่อง —</option><option>C5</option><option>P1</option><option>P2</option><option>P3</option><option>P4</option>
+          </select></div>
+        <div class="form-group"><label class="form-label">รหัส</label><input class="form-input" id="f-coil-id" placeholder="เช่น WC-01"></div>
+        <div class="form-group"><label class="form-label">ขนาด / รุ่น</label><input class="form-input" id="f-coil-size" placeholder="เช่น Ø60 3 รอบ"></div>
+      </div>
+      <div class="modal-row three">
+        <div class="form-group"><label class="form-label">สถานะ</label>
+          <select class="form-select" id="f-coil-status">
+            <option>พร้อมใช้</option><option>กำลังใช้งาน</option><option>รอซ่อม</option>
+            <option>มีปัญหา</option><option>หมดอายุ</option><option>ยกเลิกใช้งาน</option>
+          </select></div>
+        <div class="form-group"><label class="form-label" title="วันที่ใส่เข้าเครื่อง — ยอดผลิตเริ่มนับจากวันนี้">วันที่เริ่มใช้</label>
+          <input class="form-input" id="f-coil-install" type="date"></div>
+        <div class="form-group"><label class="form-label" title="ยอดที่ผลิตไปแล้วก่อนระบบเริ่มนับ (ก่อนวันที่เริ่มใช้ หรือก่อน 9 พ.ย. 69)">ยอดตั้งต้น (ตัน)</label>
+          <input class="form-input" id="f-coil-base" type="number" step="0.01" placeholder="0"></div>
+      </div>
+      <div class="modal-row three">
+        <div class="form-group"><label class="form-label" title="ยอดผลิตที่ควรส่งซ่อม/เปลี่ยน — ใช้คิดเปอร์เซ็นต์ในหน้าอายุ Tooling">อายุใช้งาน (ตัน)</label>
+          <input class="form-input" id="f-coil-life" type="number" step="1" placeholder="เช่น 5000"></div>
+        <div class="form-group"><label class="form-label" title="ใช้วางแผนงานซ่อม">เวลาซ่อมต่อตัว (นาที)</label>
+          <input class="form-input" id="f-coil-repair" type="number" step="1" placeholder="เช่น 60"></div>
+        <div class="form-group"><label class="form-label">หมายเหตุ</label><input class="form-input" id="f-coil-note" placeholder=""></div>
+      </div>`
+  },
   slitter: {
     title: 'เพิ่มมีดสลิตเตอร์ใหม่',
     fields: `
@@ -10754,6 +10862,8 @@ function saveModal() {
     const lastPage = Math.ceil(toolingData.saw.length / PAGE_SIZE);
     pageState.saw = lastPage;
     renderSawTable(lastPage);
+  } else if (currentRegTab === 'coil') {
+    if (!coilSaveForm(null)) return;
   } else if (currentRegTab === 'slitter') {
     // อ่านตามลำดับช่องของฟอร์ม (SLITTER_FORM_FIELDS) — เพิ่ม/ย้ายช่องแล้วไม่ต้องไล่แก้เลขตำแหน่ง
     const slVals = slitterFormInputs().map(el => el.value.trim());
@@ -10794,7 +10904,8 @@ const toolingData = {
   ],
   sq: [],
   saw: [],
-  slitter: []
+  slitter: [],
+  coil: []
 };
 
 // ─── PLAN TASKS (หน้าวางแผน — แผนการขึ้นงาน รายวัน/รายสัปดาห์/รายเดือน) ────────
@@ -11116,6 +11227,8 @@ const PLAN_WORKTYPE_META = {
   // ลับคมใบเลื่อยมีกะเช้ากะเดียว (ผู้ใช้แจ้ง 14 ธ.ค. 69) — เดิมเป็น 2 กะ งานจึงไหลไปกะดึกที่ไม่มีคนทำ
   saw:    { label: 'แผนงานลับคมใบเลื่อย', field: 'grindTime', metricLabel: 'เวลาลับคม (นาที)', shifts: ['morning'], otMaxMin: 4 * 60, otNote: 'สูงสุด 4 ชม. — OT 17:00–21:00 (หักพัก 20 นาที เหลือทำงาน 3 ชม. 40 นาที)' },
   slitter: { label: 'แผนงานลับคมมีดสลิตเตอร์', field: 'grindTime', metricLabel: 'เวลาลับคม (นาที)', shifts: ['morning', 'night', 'both'], otMaxMin: 3 * 60, otNote: 'สูงสุด 3 ชม. — กะเช้า OT 17:00–20:00 / กะดึก 05:00–08:00 (หักพัก 20 นาที เหลือทำงาน 2 ชม. 40 นาที)' },
+  // ซ่อม Work Coil (เพิ่ม 23 ธ.ค. 69) — กะเช้ากะเดียว เวลาต่อตัวจากช่อง "เวลาซ่อม (นาที)" ของทะเบียน
+  coil:   { label: 'แผนงานซ่อม Work Coil', field: 'repairTime', metricLabel: 'เวลาซ่อม (นาที)', shifts: ['morning'], otMaxMin: 3 * 60, otNote: 'สูงสุด 3 ชม. — OT 17:00–20:00 (หักพัก 20 นาที เหลือทำงาน 2 ชม. 40 นาที)' },
   // งานแต่ง Roll SQ มีกะเช้ากะเดียว (เหมือนงานขัด Roll) — ส่วนที่ล้นกะไปต่อเช้าวันถัดไป ไม่ลงกะดึก
   sq:     { label: 'แผนงานแต่ง Roll SQ', field: 'grindTime', metricLabel: 'เวลาแต่ง Roll SQ (นาที)', shifts: ['morning'], otMaxMin: 3 * 60, fillSameSetOnly: true, otNote: 'สูงสุด 3 ชม. — OT 17:00–20:00 (หักพัก 20 นาที เหลือทำงาน 2 ชม. 40 นาที)' },
 };
@@ -11126,6 +11239,7 @@ function planWorkTypeShortLabel(workType) {
   if (workType === 'sq') return 'แต่ง Roll SQ';
   if (workType === 'saw') return 'ลับคมใบเลื่อย';
   if (workType === 'slitter') return 'ลับคมมีดสลิตเตอร์';
+  if (workType === 'coil') return 'ซ่อม Work Coil';
   return 'แต่ง Roll (CNC)';
 }
 function planWorkTypeShifts(workType) {
@@ -12382,6 +12496,7 @@ const PLAN_DAY_SECTIONS = [
   { key: 'sq',     icon: '◆', label: 'แต่ง Roll SQ',    color: 'var(--amber)',  bg: 'var(--amber-dim)',   empty: 'ไม่มีงานแต่ง Roll SQ ในวันนี้' },
   { key: 'saw',    icon: '✧', label: 'ลับคมใบเลื่อย',    color: 'var(--green)',  bg: 'var(--green-dim)',   empty: 'ไม่มีงานลับคมใบเลื่อยในวันนี้' },
   { key: 'slitter', icon: '⚯', label: 'ลับคมมีดสลิตเตอร์', color: 'var(--red)', bg: 'var(--red-dim)',   empty: 'ไม่มีงานลับคมมีดสลิตเตอร์ในวันนี้' },
+  { key: 'coil',   icon: '➰', label: 'ซ่อม Work Coil',  color: '#0891b2',      bg: 'rgba(8,145,178,.14)', empty: 'ไม่มีงานซ่อม Work Coil ในวันนี้' },
 ];
 // ─── แท็บประเภทงาน (ใช้ร่วมกันทั้งหน้าวางแผนและหน้างานประจำวัน) ────────────────
 // ดูทีละประเภทเหมือนแท็บของหน้าทะเบียน — เลือกไว้ที่หน้าไหน อีกหน้าก็ตามด้วย
@@ -12468,6 +12583,7 @@ function planTaskSectionKey(t) {
   if (t.workType === 'sq') return 'sq';
   if (t.workType === 'saw') return 'saw';
   if (t.workType === 'slitter') return 'slitter';
+  if (t.workType === 'coil') return 'coil';
   return 'cnc';
 }
 // ช่าง CNC / ช่างขัด Roll เห็นหัวข้อของตัวเองอย่างเดียว
@@ -13101,7 +13217,7 @@ function renderPlanDay() {
         ? `<span class="chip" style="white-space:nowrap;font-weight:800;background:${sawGrinderBg(sawTaskGrinder(t.__origin || t))};color:${sawGrinderColor(sawTaskGrinder(t.__origin || t))};">${escapeHtmlAttr(planChipSetLabel(t))}</span>`
         : escapeHtmlAttr(planSetLabel(t.rollSet))}</td>
       <td>${escapeHtmlAttr(planRollColorLabel(t))}</td>
-      <td class="muted">${escapeHtmlAttr(codeTask ? String(t.rollId || '').replace(/\bRoll\b/, t.workType === 'slitter' ? 'รายการ' : 'ใบ') : t.rollId)}${(() => {
+      <td class="muted">${escapeHtmlAttr(codeTask ? String(t.rollId || '').replace(/\bRoll\b/, codeWorkUnit(t.workType)) : t.rollId)}${(() => {
         // ความคืบหน้าของส่วนนี้ — เห็นได้ตั้งแต่ยังไม่กางแถว ไม่ต้องกดเข้าไปดูทีละชิ้น
         // ใช้ planTaskProgressState ตัวเดียวกับสีชิปในปฏิทินแผนงาน สองที่จึงบอกตรงกันเสมอ
         const st = planTaskProgressState(t);
@@ -13367,6 +13483,7 @@ function planPieceUnit(t) {
   if (t.otherWork) return 'รายการ';
   if (t.workType === 'saw') return 'ใบ';
   if (t.workType === 'slitter') return 'รายการ';
+  if (t.workType === 'coil') return 'ตัว';
   return 'Roll';
 }
 // ชื่อบนชิปงานในปฏิทิน — งานลับคมบอกเครื่องลับแทน "ใบเลื่อย (ทั้งทะเบียน)" (สองเครื่องทำพร้อมกันได้)
@@ -14177,6 +14294,7 @@ function sqAttachPlanAliases(r) {
 function planSetLabel(setName) {
   if (isSawPlanSet(setName)) return 'ใบเลื่อย (ทั้งทะเบียน)';
   if (isSlitterPlanSet(setName)) return 'มีดสลิตเตอร์ (ทั้งทะเบียน)';
+  if (isCoilPlanSet(setName)) return 'Work Coil (ทั้งทะเบียน)';
   if (!isSqPlanSet(setName)) return setName || '—';
   const k = sqPlanSetKeyOf(setName);
   const head = (toolingData.sq || []).find(r => sqSetKey(r) === k);
@@ -14215,9 +14333,14 @@ function isSawPlanSet(setName) { return setName === SAW_PLAN_SET; }
 const SLITTER_PLAN_SET = 'SLT:all';
 function isSlitterPlanSet(setName) { return setName === SLITTER_PLAN_SET; }
 // งานที่เลือก "รหัส" จากทั้งทะเบียน (ใบเลื่อย / มีดสลิตเตอร์) — ไม่มีชุดสี ไม่ติ๊กให้ทั้งหมด
-function isCodePlanSet(setName) { return isSawPlanSet(setName) || isSlitterPlanSet(setName); }
-function isCodeWorkType(wt) { return wt === 'saw' || wt === 'slitter'; }
-function codePlanSetFor(wt) { return wt === 'slitter' ? SLITTER_PLAN_SET : SAW_PLAN_SET; }
+// Work Coil ใช้แบบเดียวกับมีดสลิตเตอร์ — ทั้งทะเบียนเป็นกลุ่มเดียว เลือกรหัสที่จะซ่อม
+const COIL_PLAN_SET = 'COIL:all';
+function isCoilPlanSet(setName) { return setName === COIL_PLAN_SET; }
+function isCodePlanSet(setName) { return isSawPlanSet(setName) || isSlitterPlanSet(setName) || isCoilPlanSet(setName); }
+function isCodeWorkType(wt) { return wt === 'saw' || wt === 'slitter' || wt === 'coil'; }
+function codePlanSetFor(wt) { return wt === 'slitter' ? SLITTER_PLAN_SET : wt === 'coil' ? COIL_PLAN_SET : SAW_PLAN_SET; }
+// หน่วยนับของงานที่เลือกด้วยรหัส
+function codeWorkUnit(wt) { return wt === 'slitter' ? 'รายการ' : wt === 'coil' ? 'ตัว' : 'ใบ'; }
 
 // ประเภทงานที่ต้องวัด OD ตอนจบงาน — งานแต่ง Roll / แต่ง Roll SQ / ลับคมใบเลื่อย (งานขัด Roll ไม่ได้วัด)
 function workTypeMeasuresOd(workType) { return workType === 'cnc' || workType === 'sq' || workType === 'saw'; }
@@ -14235,6 +14358,9 @@ function getMatchingRollsForPlan(setName, colorKey) {
   }
   if (isSlitterPlanSet(setName)) {
     return (toolingData.slitter || []).map(r => ({ ...r, name: r.id || r.name || '' }));
+  }
+  if (isCoilPlanSet(setName)) {
+    return (toolingData.coil || []).map(r => ({ ...r, name: [r.id, r.machine].filter(x => x && x !== '—').join(' · ') }));
   }
   // ชุด Roll SQ — ชิ้นในชุด (R แล้ว L) ทำหน้าที่เป็น "ชิ้น Roll" ของงานตามแผน
   if (isSqPlanSet(setName)) {
@@ -14448,9 +14574,9 @@ function updateRollSelectionLabel() {
   if (isCodeWorkType(planFormWorkType())) {
     // ใบเลื่อย / มีดสลิตเตอร์ เรียกกันด้วยรหัส — โชว์รหัสที่เลือกไว้เลย (ปกติเลือกทีละไม่กี่ใบ)
     const ids = rolls.map(r => r.id).filter(Boolean);
-    const sl = planFormWorkType() === 'slitter';
-    labelEl.textContent = ids.length ? ids.join(', ') + ' (' + ids.length + (sl ? ' รายการ)' : ' ใบ)')
-      : (sl ? '— ยังไม่ได้เลือกมีดสลิตเตอร์ —' : '— ยังไม่ได้เลือกใบเลื่อย —');
+    const wtc = planFormWorkType();
+    labelEl.textContent = ids.length ? ids.join(', ') + ' (' + ids.length + ' ' + codeWorkUnit(wtc) + ')'
+      : (wtc === 'slitter' ? '— ยังไม่ได้เลือกมีดสลิตเตอร์ —' : wtc === 'coil' ? '— ยังไม่ได้เลือก Work Coil —' : '— ยังไม่ได้เลือกใบเลื่อย —');
     return;
   }
   labelEl.textContent = rolls.length ? `เลือกไว้ ${rolls.length} รายการ` : '— ไม่ได้เลือก Roll —';
@@ -14495,7 +14621,7 @@ function planFormSelectedPieces() {
 // คำเรียกงานหลักของประเภทที่กำลังวางแผนอยู่ — ใช้ในป้ายปุ่ม/ข้อความเตือน ให้เอ่ยถึงเฉพาะงานนั้น
 function planFormMainWorkLabel() {
   const wt = planFormWorkType();
-  return wt === 'polish' ? 'ขัด Roll' : wt === 'saw' ? 'ลับคมใบเลื่อย' : wt === 'slitter' ? 'ลับคมมีดสลิตเตอร์' : wt === 'sq' ? 'แต่ง Roll SQ' : 'แต่ง Roll';
+  return wt === 'polish' ? 'ขัด Roll' : wt === 'saw' ? 'ลับคมใบเลื่อย' : wt === 'slitter' ? 'ลับคมมีดสลิตเตอร์' : wt === 'coil' ? 'ซ่อม Work Coil' : wt === 'sq' ? 'แต่ง Roll SQ' : 'แต่ง Roll';
 }
 
 // ฟอร์มงานลับคมใบเลื่อย — ใส่แค่ "รหัสใบเลื่อย" อย่างเดียว
@@ -14513,6 +14639,7 @@ function applySawPlanFormLayout() {
   renderPlanSawLanePicker();
   const lbl = document.getElementById('pf-rollids-title');
   if (lbl) lbl.textContent = wtNow === 'slitter' ? 'รหัสมีดสลิตเตอร์ — เลือกที่จะลับคม'
+    : wtNow === 'coil' ? 'รหัส Work Coil — เลือกตัวที่จะซ่อม'
     : saw ? 'รหัสใบเลื่อย — เลือกใบที่จะลับคม' : 'รายชื่อ Roll — เลือกเฉพาะรายการที่ต้องการได้';
   // ตอนเปิดฟอร์มเพิ่มงานใหม่ รายการถูกวาดก่อนตั้ง Size Roll เป็นใบเลื่อย จึงอาจว่าง ("ไม่พบ Roll")
   // วาดรายการรหัสใบเลื่อยให้ใหม่ โดยคงใบที่ติ๊กไว้แล้ว (ไม่เลือกให้เองทั้งหมด — ปกติลับทีละไม่กี่ใบ)
@@ -17931,8 +18058,8 @@ function carryOverLeftoverTask(taskId, targetDay, auto) {
 
 // งานค้างแยกตามแท็บของ Dashboard — แท็บ Roll เห็นเฉพาะงานแต่ง/ขัด Roll, แท็บใบเลื่อยเห็นเฉพาะงานลับคม ฯลฯ
 // แถบเตือน หน้าต่างเด้ง และปุ่ม "ยกทั้งหมด" ใช้ขอบเขตเดียวกัน (ไม่ยกงานของแท็บอื่นไปด้วยโดยไม่รู้ตัว)
-var LEFTOVER_TAB_SECTIONS = { roll: ['cnc', 'polish'], sq: ['sq'], saw: ['saw'], slitter: ['slitter'] };
-var LEFTOVER_TAB_LABEL = { roll: 'Roll', sq: 'Roll SQ', saw: 'ใบเลื่อย', slitter: 'มีดสลิตเตอร์' };
+var LEFTOVER_TAB_SECTIONS = { roll: ['cnc', 'polish'], sq: ['sq'], saw: ['saw'], slitter: ['slitter'], coil: ['coil'] };
+var LEFTOVER_TAB_LABEL = { roll: 'Roll', sq: 'Roll SQ', saw: 'ใบเลื่อย', slitter: 'มีดสลิตเตอร์', coil: 'Work Coil' };
 function leftoverTabKey() { return (typeof dashTab !== 'undefined' && LEFTOVER_TAB_SECTIONS[dashTab]) ? dashTab : 'roll'; }
 function leftoverWorkTasksForTab() {
   const secs = LEFTOVER_TAB_SECTIONS[leftoverTabKey()];
@@ -18367,7 +18494,7 @@ function confirmPlanDelete() {
 }
 
 const PAGE_SIZE = 10;
-const pageState = { roll: 1, sq: 1, saw: 1, slitter: 1 };
+const pageState = { roll: 1, sq: 1, saw: 1, slitter: 1, coil: 1 };
 
 function statusChip(s) {
   const map = {'พร้อมใช้':'chip-green','ใช้งานอยู่':'chip-blue','ซ่อมบำรุง':'chip-amber','Regrind':'chip-amber','ใกล้หมดอายุ':'chip-amber','มีปัญหา':'chip-amber','หมดอายุ':'chip-red',
@@ -19383,7 +19510,7 @@ function showCloudConflictNotice() {
 function applyState(saved) {
   sawGrindPlanMemo = null;   // ข้อมูลจากคลาวด์/เครื่องอื่น — คิดงานลับคมใหม่ (ดู persistState)
   if (saved.toolingData) {
-    ['roll','sq','saw','slitter'].forEach(k => {
+    ['roll','sq','saw','slitter','coil'].forEach(k => {
       if (Array.isArray(saved.toolingData[k])) toolingData[k] = saved.toolingData[k];
     });
   }
@@ -25553,6 +25680,229 @@ function renderSawKpis() {
   set('kpi-saw-retired', n('ยกเลิกใช้งาน'));
 }
 
+// ─── Work Coil (เพิ่ม 23 ธ.ค. 69) ─────────────────────────────────────────────
+// ทะเบียน: เครื่องผลิต · รหัส · ขนาด/รุ่น · สถานะ · วันที่เริ่มใช้ · หมายเหตุ (+ ยอดตั้งต้น / อายุ / เวลาซ่อม)
+// ยอดผลิต: ระบบผลิตยังไม่ส่งข้อมูล Coil — ใช้ยอดผลิตของเครื่องแทน คือรวมน้ำหนักของรอบใบเลื่อย
+// ของเครื่องนั้นตั้งแต่วันที่เริ่มใช้ (เครื่องหนึ่งใช้ใบเลื่อยทีละใบ ยอดรวมของรอบใบเลื่อย = ยอดผลิตของเครื่อง)
+// รอบที่คร่อมวันเริ่มใช้คิดตามสัดส่วนเวลา · ข้อมูลระบบผลิตเริ่ม PROD_SAW_FROM — ยอดก่อนหน้านั้นใส่ในยอดตั้งต้น
+const COIL_COLOR = '#0891b2';
+function coilNum(v) { const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return Number.isFinite(n) ? n : null; }
+function coilMachineOf(r) { return String((r || {}).machine || '').trim().toUpperCase(); }
+function coilProdTon(r) {
+  const mc = coilMachineOf(r);
+  const inst = String((r || {}).installDate || '').trim();
+  if (!mc || !inst || !prodSawLive || prodSawLive.status !== 'ok') return null;
+  const t0 = new Date(inst + 'T00:00:00').getTime();
+  const now = Date.now();
+  let kg = 0;
+  Object.values(prodSawLive.byCode || {}).forEach(g => (g.rounds || []).forEach(rd => {
+    if (String(rd.machine || '').trim().toUpperCase() !== mc) return;
+    const a = new Date(rd.startedAt).getTime();
+    const b = rd.endedAt ? new Date(rd.endedAt).getTime() : now;
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= t0) return;
+    const frac = a >= t0 ? 1 : (b > a ? (b - t0) / (b - a) : 0);
+    kg += (Number(rd.kg) || 0) * Math.max(0, Math.min(1, frac));
+  }));
+  return kg / 1000;
+}
+// ยอดผลิตรวม (ตัน) = ยอดตั้งต้น + ยอดของเครื่องตั้งแต่วันที่เริ่มใช้ · null = ยังคิดไม่ได้ (ไม่มีวันเริ่มใช้/ยังไม่ได้ข้อมูล)
+function coilUsageTon(r) {
+  const base = coilNum((r || {}).usageBase) || 0;
+  const p = coilProdTon(r);
+  if (p == null) return (r || {}).installDate ? null : (base || null);
+  return base + p;
+}
+function coilUsageText(r) {
+  const u = coilUsageTon(r);
+  if (u == null) {
+    if (!(r || {}).installDate) return '—';
+    return prodSawLive && prodSawLive.status === 'loading' ? 'กำลังโหลด…' : '—';
+  }
+  return u.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+function coilLifePct(r) {
+  const u = coilUsageTon(r), life = coilNum((r || {}).lifeTon);
+  return (u != null && life) ? u / life * 100 : null;
+}
+function coilFmtDate(iso) { return iso ? fmtDateThaiShort(parseISODate(iso)) : '—'; }
+function openAddCoil() {
+  currentRegTab = 'coil';
+  openModal();
+  const m = document.getElementById('f-coil-machine');
+  if (m && typeof selectedSawMachine === 'string' && selectedSawMachine) m.value = selectedSawMachine;
+  const d = document.getElementById('f-coil-install');
+  if (d && !d.value) d.value = dailyTodayIso();
+}
+function coilFormFill(r) {
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v == null || v === '—' ? '' : String(v); };
+  set('f-coil-machine', r.machine); set('f-coil-id', r.id); set('f-coil-size', r.size);
+  set('f-coil-status', r.status || 'พร้อมใช้'); set('f-coil-install', r.installDate); set('f-coil-base', r.usageBase);
+  set('f-coil-life', r.lifeTon); set('f-coil-repair', r.repairTime); set('f-coil-note', r.note);
+}
+// บันทึกฟอร์ม — editIdx = null คือเพิ่มใหม่ · คืน false ถ้าข้อมูลยังไม่ครบ (ให้ฟอร์มค้างไว้)
+function coilSaveForm(editIdx) {
+  const gv = id => ((document.getElementById(id) || {}).value || '').trim();
+  const rec = {
+    machine: gv('f-coil-machine'), id: gv('f-coil-id'), size: gv('f-coil-size') || '—',
+    status: gv('f-coil-status') || 'พร้อมใช้', installDate: gv('f-coil-install'), usageBase: gv('f-coil-base'),
+    lifeTon: gv('f-coil-life'), repairTime: gv('f-coil-repair'), note: gv('f-coil-note'),
+  };
+  if (!rec.machine) { alert('เลือกเครื่องผลิตก่อน'); return false; }
+  if (!rec.id) { alert('ใส่รหัส Work Coil ก่อน'); return false; }
+  toolingData.coil = toolingData.coil || [];
+  const dup = toolingData.coil.findIndex(x => String(x.id || '').trim() === rec.id);
+  if (dup >= 0 && dup !== editIdx) { alert('รหัส ' + rec.id + ' มีในทะเบียนแล้ว'); return false; }
+  if (editIdx == null) {
+    toolingData.coil.push(rec);
+    pageState.coil = Math.max(1, Math.ceil(toolingData.coil.length / PAGE_SIZE));
+  } else {
+    const cur = toolingData.coil[editIdx];
+    if (!cur) return false;
+    Object.assign(cur, rec);
+  }
+  renderCoilTable(pageState.coil || 1);
+  return true;
+}
+function editCoil(idx) {
+  const r = (toolingData.coil || [])[idx];
+  if (!r) return;
+  currentRegTab = 'coil';
+  document.getElementById('modal-title').textContent = 'แก้ไข Work Coil — ' + (r.id || '');
+  document.getElementById('modal-body').innerHTML = MODAL_FORMS.coil.fields;
+  coilFormFill(r);
+  document.getElementById('modal-overlay').classList.add('open');
+  document.querySelector('.modal-footer .btn-primary').onclick = function() {
+    let ok = true;
+    withCloudRetry(() => {
+      const at = (toolingData.coil || []).findIndex(x => x.id === r.id);
+      ok = coilSaveForm(at >= 0 ? at : idx);
+      if (ok) persistState();
+    });
+    if (ok) closeModal();
+  };
+}
+function deleteCoil(idx) {
+  const r = (toolingData.coil || [])[idx];
+  if (!r) return;
+  if (!confirm(['ลบ Work Coil นี้?', '', 'รหัส ' + (r.id || '—') + ' · เครื่อง ' + (r.machine || '—')].join('\n'))) return;
+  withCloudRetry(() => {
+    const at = (toolingData.coil || []).indexOf(r);
+    if (at < 0) return;
+    toolingData.coil.splice(at, 1);
+    const tp = Math.max(1, Math.ceil(toolingData.coil.length / PAGE_SIZE));
+    pageState.coil = Math.min(pageState.coil || 1, tp);
+    persistState();
+    renderCoilTable(pageState.coil);
+  });
+}
+function coilSorted() {
+  return (toolingData.coil || []).slice().sort((a, b) =>
+    coilMachineOf(a).localeCompare(coilMachineOf(b)) || String(a.id || '').localeCompare(String(b.id || ''), 'th', { numeric: true }));
+}
+function coilPctChip(r) {
+  const pct = coilLifePct(r);
+  if (pct == null) return '';
+  const c = pct >= 100 ? 'var(--red)' : pct >= 85 ? 'var(--amber)' : 'var(--green)';
+  return ` <span style="font-size:11px;font-weight:800;color:${c};">(${pct.toFixed(0)}%)</span>`;
+}
+function renderCoilTable(page) {
+  const tb = document.getElementById('tbody-coil');
+  if (!tb) return;
+  const data = toolingData.coil || [];
+  const sorted = coilSorted();
+  const rows = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  tb.innerHTML = rows.length ? rows.map(r => `
+    <tr>
+      <td><strong>${escapeHtmlAttr(r.machine || '—')}</strong></td>
+      <td class="muted"><strong>${escapeHtmlAttr(r.id || '—')}</strong></td>
+      <td>${escapeHtmlAttr(r.size || '—')}</td>
+      <td class="muted">${escapeHtmlAttr(coilFmtDate(r.installDate))}</td>
+      <td style="text-align:right;font-weight:700;">${escapeHtmlAttr(coilUsageText(r))}${coilPctChip(r)}</td>
+      <td style="text-align:right;" class="muted">${escapeHtmlAttr(r.lifeTon ? Number(r.lifeTon).toLocaleString() : '—')}</td>
+      <td style="text-align:right;" class="muted">${escapeHtmlAttr(r.repairTime || '—')}</td>
+      <td>${statusChip(r.status || 'พร้อมใช้')}</td>
+      <td class="muted">${escapeHtmlAttr(r.note || '')}</td>
+      ${regRowActionsHtml(jsCallAttr('editCoil', data.indexOf(r)), jsCallAttr('deleteCoil', data.indexOf(r)),
+        'แก้ไข Work Coil นี้', 'ลบ Work Coil นี้')}
+    </tr>`).join('')
+    : `<tr><td colspan="10" style="text-align:center;color:var(--text-3);padding:24px 0;">ยังไม่มี Work Coil ในทะเบียน — กด "+ เพิ่ม Work Coil"</td></tr>`;
+  const tp = Math.max(1, Math.ceil(data.length / PAGE_SIZE));
+  renderFooter('coil', data.length, rows.length, page, tp);
+  const cnt = document.getElementById('cnt-coil');
+  if (cnt) cnt.textContent = data.length;
+  const kpi = document.getElementById('coil-kpi-row');
+  if (kpi) {
+    const c = toolingStatusCounts(data);
+    kpi.innerHTML = `<div class="reg-kpi"><span class="reg-kpi-val">${c.total}</span><span class="reg-kpi-lbl">รายการทั้งหมด</span></div>
+      <div class="reg-kpi"><span class="reg-kpi-val" style="color:var(--green);">${c.ready}</span><span class="reg-kpi-lbl">พร้อมใช้ / กำลังใช้งาน</span></div>
+      <div class="reg-kpi"><span class="reg-kpi-val" style="color:var(--amber);">${data.filter(r => r.status === 'รอซ่อม').length}</span><span class="reg-kpi-lbl">รอซ่อม</span></div>
+      <div class="reg-kpi"><span class="reg-kpi-val" style="color:var(--red);">${c.expired}</span><span class="reg-kpi-lbl">หมดอายุ / มีปัญหา</span></div>`;
+  }
+}
+// ตารางอายุ/ยอดผลิต — ใช้ทั้งหน้าอายุ Tooling และ Production Block
+function coilLifeCardHtml(title) {
+  const list = coilSorted().filter(r => r.status !== 'ยกเลิกใช้งาน');
+  const loading = prodSawLive && prodSawLive.status === 'loading';
+  const err = prodSawLive && prodSawLive.status === 'error';
+  const rows = list.map(r => {
+    const u = coilUsageTon(r), life = coilNum(r.lifeTon), pct = coilLifePct(r);
+    const c = pct == null ? 'var(--text-3)' : pct >= 100 ? 'var(--red)' : pct >= 85 ? 'var(--amber)' : 'var(--green)';
+    return `<tr>
+      <td><strong>${escapeHtmlAttr(r.machine || '—')}</strong></td>
+      <td><strong>${escapeHtmlAttr(r.id || '—')}</strong></td>
+      <td>${escapeHtmlAttr(r.size || '—')}</td>
+      <td class="muted">${escapeHtmlAttr(coilFmtDate(r.installDate))}</td>
+      <td style="text-align:right;font-weight:800;">${escapeHtmlAttr(coilUsageText(r))}</td>
+      <td style="text-align:right;" class="muted">${life ? life.toLocaleString() : '—'}</td>
+      <td style="min-width:140px;">${pct == null ? '<span class="muted">—</span>' : `<div style="display:flex;align-items:center;gap:8px;">
+        <div style="flex:1;height:8px;border-radius:4px;background:var(--bg-surface);overflow:hidden;"><div style="width:${Math.min(100, pct).toFixed(1)}%;height:100%;background:${c};"></div></div>
+        <span style="font-weight:800;color:${c};font-size:12px;">${pct.toFixed(1)}%</span></div>`}</td>
+      <td style="text-align:right;font-weight:700;color:${c};">${(u != null && life) ? Math.max(0, life - u).toLocaleString(undefined, { maximumFractionDigits: 1 }) : '—'}</td>
+      <td>${statusChip(r.status || 'พร้อมใช้')}</td>
+    </tr>`;
+  }).join('');
+  return `<div class="card">
+    <div class="card-header"><span class="card-title" style="font-size:16px;">${escapeHtmlAttr(title)}</span>
+      <span style="margin-left:auto;font-size:12px;color:var(--text-3);">${loading ? 'กำลังโหลดยอดผลิต…' : err ? 'ดึงยอดผลิตไม่สำเร็จ' : list.length + ' ตัว'}</span></div>
+    <div style="padding:4px 14px 10px;font-size:12px;color:var(--text-3);line-height:1.6;">ยอดผลิต = ยอดตั้งต้น + ยอดผลิตของเครื่องตั้งแต่วันที่เริ่มใช้ (ระบบผลิตยังไม่ส่งข้อมูล Coil โดยตรง)</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>เครื่อง</th><th>รหัส</th><th>ขนาด / รุ่น</th><th>เริ่มใช้</th><th style="text-align:right;">ยอดผลิต (ตัน)</th>
+        <th style="text-align:right;">อายุ (ตัน)</th><th>ใช้ไป</th><th style="text-align:right;">เหลือ (ตัน)</th><th>สถานะ</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="9" style="text-align:center;color:var(--text-3);padding:24px 0;">ยังไม่มี Work Coil ในทะเบียน</td></tr>'}</tbody>
+    </table></div></div>`;
+}
+// Work Coil ที่ใส่อยู่ในเครื่องตอนนี้ (สถานะ "กำลังใช้งาน") แยกตามเครื่อง
+function coilInUseCardHtml() {
+  const list = coilSorted().filter(r => r.status === 'กำลังใช้งาน');
+  const body = list.length ? list.map(r => `<div style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-left:4px solid ${COIL_COLOR};background:var(--bg-surface);border-radius:8px;">
+      <span style="font-weight:800;min-width:44px;">${escapeHtmlAttr(r.machine || '—')}</span>
+      <span style="font-weight:800;color:var(--text-1);">${escapeHtmlAttr(r.id || '—')}</span>
+      <span style="color:var(--text-3);font-size:12px;">${escapeHtmlAttr(r.size && r.size !== '—' ? r.size : '')}</span>
+      <span style="margin-left:auto;font-size:12px;color:var(--text-2);">เริ่มใช้ ${escapeHtmlAttr(coilFmtDate(r.installDate))} · ผลิตแล้ว <b>${escapeHtmlAttr(coilUsageText(r))}</b> ตัน${coilPctChip(r)}</span>
+    </div>`).join('')
+    : '<div style="text-align:center;color:var(--text-3);font-size:13px;padding:18px 0;">ไม่มี Work Coil ที่ตั้งสถานะ "กำลังใช้งาน"</div>';
+  return `<div class="card"><div class="card-header"><span class="card-title" style="font-size:16px;color:${COIL_COLOR};">Work Coil กำลังใช้งาน</span>
+    <span style="margin-left:auto;font-size:12px;color:var(--text-3);">${list.length} ตัว</span></div>
+    <div style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;">${body}</div></div>`;
+}
+function coilDashboardPanelHtml(items) {
+  const { ready, expired, total } = toolingStatusCounts(items);
+  const waiting = items.filter(r => r.status === 'รอซ่อม').length;
+  return `<div class="kpi-grid">
+      ${dashMiniKpi('Work Coil ทั้งหมด', total.toLocaleString(), 'var(--accent)', '')}
+      ${dashMiniKpi('พร้อมใช้ / กำลังใช้งาน', ready.toLocaleString(), 'var(--green)', total ? Math.round(ready / total * 100) + '% ของทั้งหมด' : '')}
+      ${dashMiniKpi('รอซ่อม', waiting.toLocaleString(), 'var(--amber)', '')}
+      ${dashMiniKpi('หมดอายุ / มีปัญหา', expired.toLocaleString(), 'var(--red)', '')}
+    </div>` + dashWorkKpiGridHtml(['coil'], 'ตัว', 'งานซ่อม Work Coil') + coilInUseCardHtml() + coilLifeCardHtml('อายุ Work Coil');
+}
+function coilRerenderViews() {
+  if (document.getElementById('tbody-coil')) renderCoilTable(pageState.coil || 1);
+  if (typeof dashTab !== 'undefined' && dashTab === 'coil') renderDashboardSimpleToolingPanel('coil', 'Work Coil');
+  if (typeof inUseTab !== 'undefined' && inUseTab === 'coil' && currentPage === 'inuse') renderInUseToolingTab();
+  if (typeof rollLifeTab !== 'undefined' && rollLifeTab === 'coil' && currentPage === 'rollLife') renderToolingLife();
+  if (typeof prodWeightTab !== 'undefined' && prodWeightTab === 'coil' && currentPage === 'prodWeight') renderProdWeight();
+}
+
 // ─── แก้ไข/ลบ มีดสลิตเตอร์ ───────────────────────────────────────────────────
 // เกณฑ์เดียวกับใบเลื่อย (ดู editSaw/deleteSaw) — ฟอร์มไม่ได้ใส่ id ทีละช่อง
 // จึงอ่าน/เขียนตามลำดับช่อง ลำดับต้องตรงกับ MODAL_FORMS.slitter.fields เสมอ
@@ -25643,6 +25993,7 @@ function changePage(tab, page) {
   else if (tab==='sq') renderSqTable(page);
   else if (tab==='saw') renderSawTable(page);
   else if (tab==='slitter') renderSlitterTable(page);
+  else if (tab==='coil') renderCoilTable(page);
 }
 
 // ─── DAILY TASKS (งานประจำวัน) — เลือกดูเช็คลิสต์แต่ละวันได้ (ดูข้อมูลที่ประกาศไว้ก่อน restoreState() ด้านบน) ──
@@ -28057,7 +28408,7 @@ function renderDailyTasks() {
       <td${actions ? ' onclick="event.stopPropagation();"' : ''}>${actions}</td>
       <td>${escapeHtmlAttr(planSetLabel(item.rollSet))}</td>
       <td>${escapeHtmlAttr(item.rollColor)}</td>
-      <td class="muted">${escapeHtmlAttr(sawTask ? String(item.rollId || '').replace(/\bRoll\b/, item.raw.workType === 'slitter' ? 'รายการ' : 'ใบ') : item.rollId)}</td>
+      <td class="muted">${escapeHtmlAttr(sawTask ? String(item.rollId || '').replace(/\bRoll\b/, codeWorkUnit(item.raw.workType)) : item.rollId)}</td>
       <td><strong>${taskLabel}</strong></td>
       <td class="muted">${escapeHtmlAttr(item.who)}</td>
       <td class="muted" style="text-align:right;">${escapeHtmlAttr(item.duration)}</td>
@@ -28122,7 +28473,7 @@ function renderDailyTasks() {
     return `<tr><td colspan="12" style="padding:0;background:var(--bg-panel);">
       <table>
         <thead><tr>
-          <th style="padding-left:36px;">ลำดับ</th><th></th><th>${isCodeWorkType(s.key) ? 'รหัส' : 'Size'}</th><th>${s.key === 'saw' ? 'ใบเลื่อย' : s.key === 'slitter' ? 'มีด' : 'ชื่อ Roll</th><th>ชุดสี'}</th><th style="text-align:right;">นาที</th><th>เริ่มงาน</th><th>จบงาน</th>
+          <th style="padding-left:36px;">ลำดับ</th><th></th><th>${isCodeWorkType(s.key) ? 'รหัส' : 'Size'}</th><th>${s.key === 'saw' ? 'ใบเลื่อย' : s.key === 'slitter' ? 'มีด' : s.key === 'coil' ? 'Work Coil' : 'ชื่อ Roll</th><th>ชุดสี'}</th><th style="text-align:right;">นาที</th><th>เริ่มงาน</th><th>จบงาน</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
@@ -28152,6 +28503,8 @@ function renderDailyTasks() {
     { key: 'saw',       icon: '✧', label: 'ลับคมใบเลื่อย',     color: 'var(--green)',  bg: 'var(--green-dim)',   empty: 'ไม่มีงานลับคมใบเลื่อยในวันนี้', always: true },
     { key: 'checklist-saw',    icon: '＋', label: 'งานแทรก', color: 'var(--green)', bg: 'var(--bg-panel)', empty: 'ยังไม่มีงานแทรกของงานลับคมใบเลื่อยในวันนี้', always: true, addType: 'saw' },
     { key: 'slitter',   icon: '⚯', label: 'ลับคมมีดสลิตเตอร์', color: 'var(--red)',    bg: 'var(--red-dim)',     empty: 'ไม่มีงานลับคมมีดสลิตเตอร์ในวันนี้', always: true },
+    { key: 'coil',      icon: '➰', label: 'ซ่อม Work Coil',   color: '#0891b2',      bg: 'rgba(8,145,178,.14)', empty: 'ไม่มีงานซ่อม Work Coil ในวันนี้', always: true },
+    { key: 'checklist-coil', icon: '＋', label: 'งานแทรก', color: '#0891b2', bg: 'var(--bg-panel)', empty: 'ยังไม่มีงานแทรกของงานซ่อม Work Coil ในวันนี้', always: true, addType: 'coil' },
     { key: 'checklist-slitter', icon: '＋', label: 'งานแทรก', color: 'var(--red)', bg: 'var(--bg-panel)', empty: 'ยังไม่มีงานแทรกของงานลับคมมีดสลิตเตอร์ในวันนี้', always: true, addType: 'slitter' },
   ];
   // แท็บประเภทงาน — แสดงเฉพาะหัวข้อของประเภทที่เลือก พร้อมหัวข้องานแทรกของประเภทเดียวกัน
@@ -28473,7 +28826,7 @@ function collectHistoryRecords() {
 }
 
 // แท็บแยกประเภทงานในหน้าประวัติ — ไม่มี "ทั้งหมด" แล้ว เริ่มที่แท็บที่ดูค้างไว้ (ไม่มี = แต่ง Roll CNC)
-const HISTORY_TYPE_KEYS = ['cnc', 'polish', 'sq', 'saw', 'slitter'];
+const HISTORY_TYPE_KEYS = ['cnc', 'polish', 'sq', 'saw', 'slitter', 'coil'];
 let currentHistoryType = (() => {
   try {
     const k = (JSON.parse(localStorage.getItem('tst-tooling-subtabs') || '{}') || {}).hist;
@@ -28524,10 +28877,11 @@ const HISTORY_CAL_TYPE = {
   sq:     { icon: '◆', label: 'แต่ง Roll SQ',    color: 'var(--amber)',  bg: 'var(--amber-dim)' },
   saw:    { icon: '✧', label: 'ลับคมใบเลื่อย',    color: 'var(--green)',  bg: 'var(--green-dim)' },
   slitter: { icon: '⚯', label: 'ลับคมมีดสลิตเตอร์', color: 'var(--red)', bg: 'var(--red-dim)' },
+  coil:    { icon: '➰', label: 'ซ่อม Work Coil', color: '#0891b2', bg: 'rgba(8,145,178,.14)' },
   sawprob: { icon: '⚠', label: 'ใบเลื่อยมีปัญหา', color: 'var(--amber)', bg: 'var(--amber-dim)' },
 };
 // ลำดับที่ใช้เรียงบรรทัดในช่องวันของปฏิทิน — ไล่ตามลำดับงานจริง (แต่ง → ขัด → แต่ง SQ)
-const HISTORY_CAL_TYPE_ORDER = ['cnc', 'polish', 'sq', 'saw', 'sawprob', 'slitter'];
+const HISTORY_CAL_TYPE_ORDER = ['cnc', 'polish', 'sq', 'saw', 'sawprob', 'slitter', 'coil'];
 let historyCalMonth = null;   // เดือนที่กำลังดู (วันที่ 1 ของเดือนนั้น)
 // ปฏิทินแสดงตลอด — เอาปุ่มเปิด/ปิดออกแล้ว (ผู้ใช้ขอ 26 พ.ย. 69)
 // ไม่อ่านค่าที่เครื่องเคยกดปิดไว้ (tst-tooling-history-cal) แล้ว ไม่งั้นเครื่องนั้นจะไม่เห็นปฏิทินและไม่มีปุ่มให้เปิดกลับ
@@ -28591,7 +28945,7 @@ function openHistoryCalDetail(iso, typeKey, setName, colorKey, grinder) {
     .sort((a, b) => String(a.sortKey || '').localeCompare(String(b.sortKey || '')));
 
   // Roll SQ / ใบเลื่อย / มีดสลิตเตอร์ ไม่มีชุดสีแบบ Roll (ชื่อชุดเป็นคีย์ภายใน — planSetLabel แปลงชื่อให้)
-  const plainRollSet = setName && !isSqPlanSet(setName) && !isSawPlanSet(setName) && !isSlitterPlanSet(setName);
+  const plainRollSet = setName && !isSqPlanSet(setName) && !isCodePlanSet(setName);
   const colorName = plainRollSet && colorKey ? rollColorLabelFor(setName, colorKey) : '';
   const dot = plainRollSet && colorKey ? inUseColorDot(setName, colorKey) : null;
   // งานขัด Roll ไม่ได้บันทึกขนาด OD (ไม่ได้แต่งเนื้อ Roll) — ตัดคอลัมน์ทิ้งไปเลย ไม่ต้องโชว์ขีดเปล่าทั้งแถว
@@ -28671,7 +29025,7 @@ function renderHistoryCalendar(records, fromIso, toIso, typeKey) {
   const el = document.getElementById('history-cal-body');
   if (!el) return;
   // หน้าประวัติดูทีละประเภทงาน — หัวปฏิทินและแถบสรุปบอกเฉพาะงานของแท็บนั้น (ไม่ขึ้นงานประเภทอื่นเป็น 0)
-  const typeLabel = { cnc: 'แต่ง Roll', polish: 'ขัด Roll', sq: 'แต่ง Roll SQ', saw: 'ลับคมใบเลื่อย', slitter: 'ลับคมมีดสลิตเตอร์' }[typeKey] || 'แต่ง Roll / ขัด Roll';
+  const typeLabel = { cnc: 'แต่ง Roll', polish: 'ขัด Roll', sq: 'แต่ง Roll SQ', saw: 'ลับคมใบเลื่อย', slitter: 'ลับคมมีดสลิตเตอร์', coil: 'ซ่อม Work Coil' }[typeKey] || 'แต่ง Roll / ขัด Roll';
   const calTitle = document.getElementById('history-cal-title');
   if (calTitle) calTitle.textContent = 'ปฏิทินประวัติการ' + typeLabel;
   const showType = k => !typeKey || k === typeKey || (typeKey === 'saw' && k === 'sawprob');
@@ -28719,7 +29073,7 @@ function renderHistoryCalendar(records, fromIso, toIso, typeKey) {
   const leading = new Date(year, month, 1).getDay();   // 0 = อาทิตย์
   const today = dailyTodayIso();
   const dayNames = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
-  const monthTotal = { cnc: 0, polish: 0, sq: 0, saw: 0, slitter: 0, sawprob: 0, days: 0, hours: 0 };
+  const monthTotal = { cnc: 0, polish: 0, sq: 0, saw: 0, slitter: 0, coil: 0, sawprob: 0, days: 0, hours: 0 };
 
   let cells = '';
   for (let i = 0; i < leading; i++) cells += '<div style="min-height:74px;"></div>';
@@ -28755,7 +29109,7 @@ function renderHistoryCalendar(records, fromIso, toIso, typeKey) {
       // Roll SQ เก็บชื่อชุดเป็นคีย์ภายใน (SQ:SQS-…) — หาชุดจริงในทะเบียนมาแสดง: ขนาด + ชุดที่ N + สีของชุด
       // ใบเลื่อย/มีดสลิตเตอร์ ไม่มีชุด — ใช้ชื่อประเภทแทนคีย์ (SAW:all)
       const sqHead = g.set && isSqPlanSet(g.set) ? (toolingData.sq || []).find(r => sqSetKey(r) === sqPlanSetKeyOf(g.set)) || null : null;
-      const codeSet = g.set && (isSawPlanSet(g.set) || isSlitterPlanSet(g.set));
+      const codeSet = g.set && isCodePlanSet(g.set);
       const sqCm = sqHead ? sqColorMeta(sqHead.color) : null;
       const dot = sqCm ? sqCm.dot : (g.set && g.colorKey && !codeSet && !isSqPlanSet(g.set) ? inUseColorDot(g.set, g.colorKey) : null);
       const colorName = sqCm ? sqCm.label : (g.set && g.colorKey && !codeSet && !isSqPlanSet(g.set) ? rollColorLabelFor(g.set, g.colorKey) : '');
@@ -28769,6 +29123,7 @@ function renderHistoryCalendar(records, fromIso, toIso, typeKey) {
         : codes.length ? codes.join(', ')
         : isSawPlanSet(g.set) ? 'ใบเลื่อย'
         : isSlitterPlanSet(g.set) ? 'มีดสลิตเตอร์'
+        : isCoilPlanSet(g.set) ? 'Work Coil'
         : inUseCalSizeShort(rollSetGroupDisplayName(g.set));
       const cat = g.set && !isSqPlanSet(g.set) && !codeSet ? (parseSizeRollName(g.set).category || '') : '';
       const n = g.items.length;
@@ -28832,6 +29187,8 @@ function renderHistoryCalendar(records, fromIso, toIso, typeKey) {
         ขัด Roll ${monthTotal.polish.toLocaleString()} ชิ้น</span>` : ''}
       ${typeKey === 'slitter' ? `<span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;color:var(--text-2);">
         ลับคมมีดสลิตเตอร์ ${monthTotal.slitter.toLocaleString()} รายการ</span>` : ''}
+      ${typeKey === 'coil' ? `<span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;color:#0891b2;">
+        ซ่อม Work Coil ${monthTotal.coil.toLocaleString()} ตัว</span>` : ''}
       ${showType('sq') && (typeKey === 'sq' || monthTotal.sq) ? `<span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;color:var(--amber);">
         <span style="font-size:9px;padding:0 4px;border-radius:3px;line-height:1.6;background:var(--amber);color:#fff;">◆</span>
         แต่ง Roll SQ ${monthTotal.sq.toLocaleString()} ชิ้น</span>` : ''}
@@ -29056,12 +29413,12 @@ function collectOverdueRecords() {
     const section = planTaskSectionKey(t);
     // ใบเลื่อยระบุด้วยรหัสใบ (ชุด "SAW:all" ไม่มีความหมายกับคนอ่าน) · Roll SQ ใช้ชื่อชุดที่อ่านได้
     const tooling = t.otherWork ? (t.rollSet || '—')
-      : (section === 'saw' || section === 'slitter')
-        ? (section === 'saw' ? 'ใบเลื่อย ' : 'มีดสลิตเตอร์ ') + ((t.rollIds || []).map(i => ((toolingData[section] || [])[i] || {}).id).filter(Boolean).join(', ') || '—')
+      : (section === 'saw' || section === 'slitter' || section === 'coil')
+        ? (section === 'saw' ? 'ใบเลื่อย ' : section === 'coil' ? 'Work Coil ' : 'มีดสลิตเตอร์ ') + ((t.rollIds || []).map(i => ((toolingData[section] || [])[i] || {}).id).filter(Boolean).join(', ') || '—')
         : `${planSetLabel(t.rollSet) || '—'}${t.rollColor ? ' — ' + planRollColorLabel(t) : ''}`;
     records.push({
       wo: t.id,
-      typeLabel: section === 'polish' ? 'ขัด Roll' : section === 'saw' ? 'ลับคมใบเลื่อย' : section === 'slitter' ? 'ลับคมมีดสลิตเตอร์' : section === 'sq' ? 'แต่ง Roll SQ' : 'แต่ง Roll (CNC)',
+      typeLabel: section === 'polish' ? 'ขัด Roll' : section === 'saw' ? 'ลับคมใบเลื่อย' : section === 'slitter' ? 'ลับคมมีดสลิตเตอร์' : section === 'coil' ? 'ซ่อม Work Coil' : section === 'sq' ? 'แต่ง Roll SQ' : 'แต่ง Roll (CNC)',
       section,   // ใช้แยกการ์ด KPI ตามแท็บบน Dashboard และแท็บของหน้างานค้าง
       dateIso, // ใช้กรองเฉพาะเดือนนี้ในการ์ด KPI หน้า Dashboard
       tooling,
@@ -29090,7 +29447,7 @@ function updatePendingBadge() {
 // แท็บหน้างานค้าง — แต่ละแท็บนับเฉพาะงานของหมวดนั้น (คีย์ของ planTaskSectionKey)
 // Roll = แต่ง Roll (CNC) + ขัด Roll · มีดสลิตเตอร์ยังไม่มีงานตามแผน
 var pendingTab = 'roll';
-var PENDING_TAB_SECTIONS = { roll: ['cnc', 'polish'], sq: ['sq'], saw: ['saw'], slitter: ['slitter'] };
+var PENDING_TAB_SECTIONS = { roll: ['cnc', 'polish'], sq: ['sq'], saw: ['saw'], slitter: ['slitter'], coil: ['coil'] };
 function switchPendingTab(key) {
   rememberSubTab('pd', key);
   pendingTab = key;
@@ -29222,6 +29579,7 @@ renderRollTable(1);
 renderSqRegistry(1);
 renderSawTable(1);
 renderSlitterTable(1);
+renderCoilTable(1);
 
 // Track active reg tab for modal context
 const origSwitchRegTab = switchRegTab;
