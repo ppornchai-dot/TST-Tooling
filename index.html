@@ -2706,7 +2706,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.2';
+const APP_BUILD = '2026-12-23.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -23953,6 +23953,8 @@ function toggleSqSizeMachineInline(size, machine) {
     return;
   }
   applySqSizeMachines(size, cur.includes(machine) ? cur.filter(m => m !== machine) : cur.concat(machine));
+  // ทะเบียน Work Coil ใช้ปุ่มเครื่องของ Size เดียวกัน — วาดใหม่ให้ตรงกัน
+  if (document.getElementById('coil-size-list')) renderCoilSizeList();
 }
 
 // ปุ่ม/ป้ายเครื่องบนหัวข้อขนาดในรายการด้านซ้ายของทะเบียน Roll SQ
@@ -25829,11 +25831,25 @@ function coilMachineChip(m) {
   return v ? `<span style="font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:99px;background:var(--accent);color:#fff;">${escapeHtmlAttr(v)}</span>` : '<span class="muted">—</span>';
 }
 // [[size, [coil…]], …] — รวม Size ที่ยังไม่มี Coil · Coil ที่ไม่ได้ใส่ Size อยู่กลุ่ม "ไม่ระบุ Size" ท้ายสุด
+// Size ของ Work Coil = Size เดียวกับ Roll SQ ทุกขนาด (ผู้ใช้ขอ 23 ธ.ค. 69) เรียงตามทะเบียน SQ
+// + Size ที่เพิ่มเองใน Work Coil + Size ที่มีอยู่ใน Coil แต่ไม่มีใน SQ · "ไม่ระบุ Size" อยู่ท้ายสุด
+function coilSqSizes() {
+  try { return sqSizeGroupsWithExtra().map(([sz]) => sz).filter(Boolean); } catch (e) { return []; }
+}
 function coilSizeGroups() {
   const map = new Map();
-  coilSorted().forEach(r => { const k = coilSizeOf(r); if (!map.has(k)) map.set(k, []); map.get(k).push(r); });
-  (coilExtraSizes || []).forEach(sz => { if (sz && !map.has(sz)) map.set(sz, []); });
-  return [...map.entries()].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || a[0].localeCompare(b[0], 'th', { numeric: true }));
+  coilSqSizes().forEach(sz => map.set(sz, []));
+  const extra = [];
+  (coilExtraSizes || []).forEach(sz => { if (sz && !map.has(sz)) { map.set(sz, []); extra.push(sz); } });
+  coilSorted().forEach(r => {
+    const k = coilSizeOf(r);
+    if (!map.has(k)) { map.set(k, []); if (k) extra.push(k); }
+    map.get(k).push(r);
+  });
+  const sqOrder = coilSqSizes();
+  const rank = k => !k ? 2 : sqOrder.includes(k) ? 0 : 1;
+  return [...map.entries()].sort((a, b) => rank(a[0]) - rank(b[0])
+    || (rank(a[0]) === 0 ? sqOrder.indexOf(a[0]) - sqOrder.indexOf(b[0]) : a[0].localeCompare(b[0], 'th', { numeric: true })));
 }
 function renderCoilSizeList() {
   const el = document.getElementById('coil-size-list');
@@ -25841,14 +25857,14 @@ function renderCoilSizeList() {
   const groups = coilSizeGroups();
   if (selectedCoilSize && !groups.some(([sz]) => sz === selectedCoilSize)) selectedCoilSize = null;
   if (!groups.length) {
-    el.innerHTML = `<div style="padding:18px 8px;color:var(--text-3);font-size:12.5px;line-height:1.6;">ยังไม่มี Work Coil<br>กด "+ เพิ่ม Size" แล้วเพิ่ม Work Coil ของ Size นั้น</div>`;
+    el.innerHTML = `<div style="padding:18px 8px;color:var(--text-3);font-size:12.5px;line-height:1.6;">ยังไม่มี Size<br>กด "+ เพิ่ม Size" แล้วเพิ่ม Work Coil ของ Size นั้น</div>`;
     return;
   }
   el.innerHTML = groups.map(([size, list]) => {
     const active = selectedCoilSize === size;
     const label = size || 'ไม่ระบุ Size';
     const mcs = [...new Set(list.map(r => String(r.machine || '').trim()).filter(Boolean))].sort();
-    const mcRow = mcs.length ? `<span style="display:inline-flex;align-items:center;gap:3px;margin-left:4px;"><span style="font-size:10.5px;font-weight:700;color:var(--text-3);">เครื่อง</span>${mcs.map(coilMachineChip).join('')}</span>` : '';
+    const mcRow = size && coilSqSizes().includes(size) ? sqSizeMachineButtonsHtml(size, { compact: true }) : mcs.length ? `<span style="display:inline-flex;align-items:center;gap:3px;margin-left:4px;"><span style="font-size:10.5px;font-weight:700;color:var(--text-3);">เครื่อง</span>${mcs.map(coilMachineChip).join('')}</span>` : '';
     const header = `<div onclick="${jsCallAttr('selectCoilSize', size)}" style="cursor:pointer;" title="${escapeHtmlAttr(label + ' — ' + list.length + ' ตัว · กดเพื่อดูเฉพาะ Size นี้ (กดซ้ำเพื่อดูทั้งหมด)')}">${
       rollSetSectionHeaderHtml(`<span style="overflow:hidden;text-overflow:ellipsis;min-width:0;">${escapeHtmlAttr(label)}</span><span style="flex-shrink:0;display:inline-flex;">${mcRow}</span>`,
         list.length + ' ตัว', active ? 'var(--accent)' : 'var(--text-1)', { keepCase: true, big: true, tight: true, nowrap: true, fontSize: 13.5 })}</div>`;
@@ -25867,7 +25883,7 @@ function renderCoilSizeList() {
         <button class="btn btn-ghost btn-sm" style="padding:4px 6px;flex-shrink:0;color:var(--red);" onclick="${jsCallAttr('deleteCoil', idx)}" title="ลบ">✕</button>
       </div>`;
     }).join('')
-    + (list.length || !size ? '' : `<div style="display:flex;align-items:center;gap:8px;padding:6px 9px;font-size:12px;color:var(--text-3);">ยังไม่มี Work Coil ใน Size นี้
+    + (list.length || !size || coilSqSizes().includes(size) ? '' : `<div style="display:flex;align-items:center;gap:8px;padding:6px 9px;font-size:12px;color:var(--text-3);">ยังไม่มี Work Coil ใน Size นี้
         <button class="btn btn-ghost btn-sm" style="margin-left:auto;padding:2px 8px;font-size:11.5px;color:var(--red);" onclick="${jsCallAttr('deleteCoilExtraSize', size)}">✕ ลบ Size</button></div>`)
     + `<button class="btn btn-ghost btn-sm" onclick="${jsCallAttr('addCoilForSize', size)}"
         style="display:block;width:100%;margin:2px 0 12px;padding:6px 9px;border:1px dashed var(--border);border-radius:6px;font-size:12.5px;font-weight:700;color:var(--accent);text-align:left;">＋ เพิ่ม Work Coil</button>`;
@@ -25881,6 +25897,12 @@ function addCoilForSize(size) {
   openAddCoil();
   const el = document.getElementById('f-coil-size');
   if (el && size) el.value = size;
+  // เครื่องของ Size นี้ (ตั้งไว้ที่ Size SQ) มีเครื่องเดียว — ใส่ให้เลย
+  try {
+    const mcs = size ? sqSizeMachinesFor(size) : [];
+    const m = document.getElementById('f-coil-machine');
+    if (m && mcs.length === 1) m.value = mcs[0];
+  } catch (e) { /* ไม่มีข้อมูลเครื่องก็ให้เลือกเอง */ }
 }
 function openAddCoilSize() {
   if (!canEditPlan()) return;
