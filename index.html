@@ -980,6 +980,19 @@ canvas{display:block;}
   .dash-cal-row>div:first-child{border-right:none!important;border-bottom:1px solid var(--border-light);}
   .reg-registry-grid{grid-template-columns:1fr!important;}
   .reg-registry-grid>.card{position:static!important;}
+  /* ตารางทะเบียนใบเลื่อย / Work Coil / มีดสลิตเตอร์บนโทรศัพท์ (ผู้ใช้ขอ 23 ธ.ค. 69 "เลื่อนดูข้อมูลด้านขวาไม่ได้")
+     เดิมกว้าง ~1270px ต้องปัดซ้าย-ขวา (บน iPhone ปัดไม่ค่อยติด) → แต่ละแถวเป็นการ์ด แสดงทุกช่องเรียง 2 คอลัมน์พอดีจอ
+     ชื่อช่องมาจากหัวตาราง (regCardTable ใส่ data-label ให้) */
+  .table-wrap:has(>.reg-cardtable){overflow-x:visible!important;}
+  table.reg-cardtable,table.reg-cardtable>tbody{display:block;width:100%;}
+  table.reg-cardtable>thead{display:none;}
+  table.reg-cardtable>tbody>tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:12px 14px;border-bottom:1px solid var(--border);}
+  table.reg-cardtable>tbody>tr.reg-cardgrp{display:block;padding:0;}
+  table.reg-cardtable>tbody>tr.reg-cardgrp>td{display:block;}
+  table.reg-cardtable>tbody>tr:not(.reg-cardgrp)>td{display:block;padding:0!important;border:none!important;min-width:0;text-align:left!important;white-space:normal;font-size:13.5px;}
+  table.reg-cardtable>tbody>tr>td[data-label]:not([data-label=""])::before{content:attr(data-label);display:block;font-size:11px;font-weight:600;color:var(--text-3);margin-bottom:2px;}
+  table.reg-cardtable>tbody>tr:not(.reg-cardgrp)>td.reg-cardfull{grid-column:1/-1;}
+  table.reg-cardtable>tbody>tr:not(.reg-cardgrp)>td.reg-cardfirst{font-size:16px;}
 
   .modal{width:96vw;}
   .login-card{padding:20px;}
@@ -2711,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.13';
+const APP_BUILD = '2026-12-23.14';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -25537,6 +25550,7 @@ function selectSawBlade(idx) {
   if (selectedSawBlade === r) selectedSawBlade = null;
   else { selectedSawBlade = r; selectedSawMachine = sawMachineOf(r); }
   renderSawTable(pageState.saw = 1);
+  if (selectedSawBlade) regScrollToDetail('tbody-saw');
 }
 // กดใบเลื่อยจากหน้าอื่น (Dashboard / ปฏิทิน) → เปิดทะเบียนใบเลื่อย เลือกใบนั้นไว้ (ตารางเหลือใบเดียว) แล้วเลื่อนไปให้เห็น
 // หาด้วยรหัส (sawCodeKey — "093" กับ "93" เป็นใบเดียวกัน) · ไม่พบในทะเบียนก็แค่เปิดทะเบียนใบเลื่อย
@@ -25650,6 +25664,36 @@ function sawAddBtnHtml(mc) {
     style="display:block;width:100%;margin:6px 0 10px;font-weight:800;">${escapeHtmlAttr(label)}</button>`;
 }
 
+// ตารางทะเบียนบนโทรศัพท์ = การ์ดรายแถว (CSS ใน @media 900px) — ใส่ชื่อช่องจากหัวตารางลงแต่ละเซลล์
+// แถวหัวกลุ่ม (td เดียว colspan) คงเป็นแถบเต็มความกว้าง · ช่องปุ่มจัดการ (หัวว่าง) กินเต็มแถวท้ายการ์ด
+function regCardTable(tbodyId) {
+  const tb = document.getElementById(tbodyId);
+  const table = tb && tb.closest('table');
+  if (!table) return;
+  table.classList.add('reg-cardtable');
+  const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.replace(/\s+/g, ' ').trim());
+  [...tb.rows].forEach(tr => {
+    const cells = [...tr.cells];
+    if (cells.length === 1 && cells[0].colSpan > 1) { tr.classList.add('reg-cardgrp'); return; }
+    let col = 0;
+    cells.forEach((td, i) => {
+      const lab = labels[col] || '';
+      td.setAttribute('data-label', lab);
+      if (i === 0) td.classList.add('reg-cardfirst', 'reg-cardfull');
+      if (!lab || td.colSpan > 1) td.classList.add('reg-cardfull');
+      col += td.colSpan || 1;
+    });
+  });
+}
+// โทรศัพท์: กดใบ/ตัวในรายการซ้ายแล้ว ตารางรายละเอียดอยู่ใต้รายการ — เลื่อนลงไปให้เห็นเลย
+function regScrollToDetail(tbodyId) {
+  if (!window.matchMedia || !window.matchMedia('(max-width:900px)').matches) return;
+  const tb = document.getElementById(tbodyId);
+  const card = tb && tb.closest('.card');
+  if (!card) return;
+  const topbar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 64;
+  setTimeout(() => window.scrollTo({ top: card.getBoundingClientRect().top + window.scrollY - topbar - 8, behavior: 'smooth' }), 60);
+}
 function renderSawTable(page) {
   // เปิดทะเบียนใบเลื่อยครั้งแรก = ดึงยอดจากระบบผลิต (loadProdSawUsage วาดตารางนี้ใหม่ให้เองตอนได้ผล)
   // เฉพาะตอนตารางนี้อยู่บนจอจริง — ตารางถูกวาดตอนบูต/ซิงก์ด้วย ไม่งั้นจะดึงทุกครั้งที่เปิดแอป
@@ -25698,6 +25742,7 @@ function renderSawTable(page) {
     </tr>`;
   }).join('');
   renderFooter('saw', shownAll.length, rows.length, page, tp);
+  regCardTable('tbody-saw');
   const title = document.getElementById('saw-detail-title');
   if (title) title.textContent = selectedSawBlade ? 'ใบเลื่อย ' + (selectedSawBlade.id || '—')
     : selectedSawMachine === null ? 'ใบเลื่อยทั้งหมด'
@@ -26420,6 +26465,7 @@ function selectCoilMachine(mc) {
 function selectCoilItem(id) {
   selectedCoilId = selectedCoilId === id ? null : id;
   renderCoilTable(pageState.coil = 1);
+  if (selectedCoilId) regScrollToDetail('tbody-coil');
 }
 function coilPctChip(r) {
   const pct = coilLifePct(r);
@@ -26458,6 +26504,7 @@ function renderCoilTable(page) {
     : `<tr><td colspan="11" style="text-align:center;color:var(--text-3);padding:24px 0;">${selectedCoilMachine ? 'ยังไม่มี Work Coil ของเครื่อง ' + escapeHtmlAttr(selectedCoilMachine) : 'ยังไม่มี Work Coil ในทะเบียน'} — กด "+ เพิ่ม Work Coil"</td></tr>`;
   const tp = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   renderFooter('coil', sorted.length, rows.length, page, tp);
+  regCardTable('tbody-coil');
   const cnt = document.getElementById('cnt-coil');
   if (cnt) cnt.textContent = data.length;
   const kpi = document.getElementById('coil-kpi-row');
@@ -26775,6 +26822,7 @@ function renderSlitterTable(page) {
     </tr>`).join('');
   const tp = Math.max(1, Math.ceil(data.length/PAGE_SIZE));
   renderFooter('slitter', data.length, rows.length, page, tp);
+  regCardTable('tbody-slitter');
   document.getElementById('cnt-slitter').textContent = data.length;
 }
 
