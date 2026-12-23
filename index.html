@@ -2711,7 +2711,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.12';
+const APP_BUILD = '2026-12-23.13';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -26126,8 +26126,10 @@ function coilIdWcOf(mc, sz) { return String(coilIdWcMap()[String(mc || '').trim(
 function coilIdWcOfSize(sz) {
   const map = coilIdWcMap(), out = [];
   Object.keys(map).forEach(k => { if (k.split('|').slice(1).join('|') === sz && map[k] && !out.includes(String(map[k]))) out.push(String(map[k])); });
-  return out.join(' / ');
+  return out.map(coilIdWcText).join(' / ');
 }
+// ID WC เป็นขนาดหน่วยมิลลิเมตร — แสดงพร้อมหน่วย "mm." (ผู้ใช้ขอ 23 ธ.ค. 69)
+function coilIdWcText(v) { v = String(v || '').trim(); return v ? v + ' mm.' : ''; }
 function coilSetIdWc(mc, sz, v) {
   const map = JSON.parse(JSON.stringify(coilIdWcMap()));
   const k = mc + '|' + sz;
@@ -26136,12 +26138,12 @@ function coilSetIdWc(mc, sz, v) {
 }
 function coilIdWcChip(mc, sz) {
   const v = coilIdWcOf(mc, sz);
-  return v ? `<span title="ID Work Coil" style="font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:99px;background:var(--accent-glow);color:var(--accent);white-space:nowrap;">ID ${escapeHtmlAttr(v)}</span>` : '';
+  return v ? `<span title="ID Work Coil" style="font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:99px;background:var(--accent-glow);color:var(--accent);white-space:nowrap;">ID ${escapeHtmlAttr(coilIdWcText(v))}</span>` : '';
 }
 function editCoilIdWc(mc, sz) {
   if (!canEditPlan()) return;
   appFormModal({ title: 'ID Work Coil — เครื่อง ' + mc + ' · ' + sz,
-    fields: [{ key: 'id', label: 'ID WC', value: coilIdWcOf(mc, sz), placeholder: 'เช่น 55' }],
+    fields: [{ key: 'id', label: 'ID WC (mm.)', type: 'number', value: coilIdWcOf(mc, sz), placeholder: 'เช่น 55' }],
     onOk: v => withCloudRetry(() => {
       coilSetIdWc(mc, sz, String(v.id || '').trim());
       persistState();
@@ -26208,7 +26210,7 @@ function addCoilMachineSize(mc) {
   if (!canEditPlan()) return;
   appFormModal({ title: 'เพิ่ม Size Work Coil — เครื่อง ' + mc,
     note: 'Size ใหม่จะมี Work Coil No.1–3 ให้อัตโนมัติ',
-    fields: [{ key: 'sz', label: 'Size', placeholder: 'เช่น F 2"x1"' }, { key: 'id', label: 'ID WC', placeholder: 'เช่น 58' }],
+    fields: [{ key: 'sz', label: 'Size', placeholder: 'เช่น F 2"x1"' }, { key: 'id', label: 'ID WC (mm.)', type: 'number', placeholder: 'เช่น 58' }],
     onOk: v => {
       const sz = String(v.sz || '').trim();
       if (sz && String(v.id || '').trim()) coilSetIdWc(mc, sz, String(v.id).trim());
@@ -26441,7 +26443,7 @@ function renderCoilTable(page) {
   tb.innerHTML = rows.length ? rows.map(r => `
     <tr>
       <td style="white-space:nowrap;"><strong>${escapeHtmlAttr(coilSizeOf(r) || '—')}</strong></td>
-      <td style="white-space:nowrap;font-weight:700;color:var(--accent);">${escapeHtmlAttr(coilIdWcOf(r.machine, coilSizeOf(r)) || '—')}</td>
+      <td style="white-space:nowrap;font-weight:700;color:var(--accent);">${escapeHtmlAttr(coilIdWcText(coilIdWcOf(r.machine, coilSizeOf(r))) || '—')}</td>
       <td class="muted" style="white-space:nowrap;"><strong>${escapeHtmlAttr(coilCodeText(r))}</strong></td>
       <td>${coilMachineChip(r.machine)}</td>
       <td class="muted" style="white-space:nowrap;">${escapeHtmlAttr(coilFmtDate(r.installDate))}</td>
