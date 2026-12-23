@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.14';
+const APP_BUILD = '2026-12-23.15';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -10968,7 +10968,7 @@ function saveModal() {
     if ((toolingData.saw || []).some(x => String(x.id || '').trim() === code)) { alert('รหัส ' + code + ' มีในทะเบียนแล้ว'); return; }
     const rec = {
       machine, id: code,
-      diameter: gv('f-saw-od') || '—', odMin: gv('f-saw-odmin'), odCur: '',
+      diameter: gv('f-saw-od') || '—', odMin: sawDefaultOdMin({ machine }) || gv('f-saw-odmin'), odCur: '',
       toothHeight: gv('f-saw-toothh') || '—', kerf: gv('f-saw-kerf') || '—',
       status: gv('f-saw-status') || 'พร้อมใช้',
       teeth: '—', usage: '— ตัน', regrind: '—', lastService: '',
@@ -25119,13 +25119,27 @@ function renderSqRegistry(page) {
 // เครื่องผลิตแก้ได้จากทะเบียนใบเลื่อย (ผู้ใช้ขอ 23 ธ.ค. 69) — ค่าเริ่มต้นตามที่ล็อคไว้ 22 ธ.ค.
 // เป็นฟังก์ชัน ไม่ใช่ const — ตัวจัดคิวแผนงานเรียกใช้ตั้งแต่ตอนโหลดสคริปต์ ก่อนบรรทัดนี้
 function sawMachineDefault() {
-  return [{ m: 'C5', grind: 45, grinder: 1 }, { m: 'P1', grind: 50, grinder: 1 }, { m: 'P2', grind: 35, grinder: 2 },
-    { m: 'P3', grind: 35, grinder: 2 }, { m: 'P4', grind: 55, grinder: 1 }];
+  // odMin = OD หมดอายุของใบเลื่อยตามเครื่อง (ผู้ใช้ขอ 23 ธ.ค. 69) — ใบย้ายเครื่องก็ใช้ค่าของเครื่องใหม่
+  return [{ m: 'C5', grind: 45, grinder: 1, odMin: 600 }, { m: 'P1', grind: 50, grinder: 1, odMin: 710 },
+    { m: 'P2', grind: 35, grinder: 2, odMin: 475 }, { m: 'P3', grind: 35, grinder: 2, odMin: 400 },
+    { m: 'P4', grind: 55, grinder: 1, odMin: 750 }];
 }
 function sawMachineConfig() {
   const list = (typeof sawMachineCfg !== 'undefined' && Array.isArray(sawMachineCfg)) ? sawMachineCfg : sawMachineDefault();
-  return list.filter(x => x && x.m).map(x => ({ m: String(x.m).trim().toUpperCase(), grind: Number(x.grind) || 0, grinder: Number(x.grinder) === 2 ? 2 : 1 }));
+  // ค่าที่บันทึกไว้ก่อนมีช่อง OD หมดอายุ — ใช้ค่าตั้งต้นของเครื่องนั้นแทน
+  const def = {}; sawMachineDefault().forEach(x => { def[x.m] = x; });
+  return list.filter(x => x && x.m).map(x => {
+    const m = String(x.m).trim().toUpperCase();
+    const odMin = Number(x.odMin) > 0 ? Number(x.odMin) : (x.odMin === undefined && def[m] ? def[m].odMin : 0);
+    return { m, grind: Number(x.grind) || 0, grinder: Number(x.grinder) === 2 ? 2 : 1, odMin };
+  });
 }
+function sawOdMinMap() { const o = {}; sawMachineConfig().forEach(x => { if (x.odMin > 0) o[x.m] = x.odMin; }); return o; }
+function sawDefaultOdMin(r) {
+  const v = sawOdMinMap()[String((r || {}).machine || '').trim().toUpperCase()];
+  return v ? String(v) : '';
+}
+function sawOdMinLockNote() { const g = sawOdMinMap(); return 'ล็อคตามเครื่อง: ' + Object.keys(g).map(m => m + ' ' + g[m]).join(' · ') + ' mm'; }
 function sawMachineNames() { return sawMachineConfig().map(x => x.m); }
 function sawGrindMinMap() { const o = {}; sawMachineConfig().forEach(x => { if (x.grind > 0) o[x.m] = x.grind; }); return o; }
 function sawGrindLocked(r) { return !!sawDefaultGrindTime(r); }
@@ -25139,13 +25153,17 @@ function sawDefaultGrindTime(r) {
 function sawFillDefaultGrindTimes() {
   // ใบที่เครื่องถูกล็อคเวลาไว้ ต้องเท่าค่าของเครื่องเสมอ — ปรับในหน่วยความจำให้ทุกคนเห็นตรงกันก่อน
   // แล้วคนที่แก้ทะเบียนได้จึงบันทึกขึ้นระบบ
-  const need = r => sawDefaultGrindTime(r) && String(r.grindTime == null ? '' : r.grindTime).trim() !== sawDefaultGrindTime(r);
+  // OD หมดอายุก็เช่นกัน (ผู้ใช้ขอ 23 ธ.ค. 69) — ใบที่ย้ายเครื่องจะได้ค่าของเครื่องปัจจุบัน
+  const needG = r => sawDefaultGrindTime(r) && String(r.grindTime == null ? '' : r.grindTime).trim() !== sawDefaultGrindTime(r);
+  const needO = r => sawDefaultOdMin(r) && sawOdNum(r.odMin) !== sawOdNum(sawDefaultOdMin(r));
+  const need = r => needG(r) || needO(r);
+  const fix = r => { if (needG(r)) r.grindTime = sawDefaultGrindTime(r); if (needO(r)) r.odMin = sawDefaultOdMin(r); };
   if (!(toolingData.saw || []).some(need)) return;
-  (toolingData.saw || []).forEach(r => { if (need(r)) r.grindTime = sawDefaultGrindTime(r); });
+  (toolingData.saw || []).forEach(r => { if (need(r)) fix(r); });
   if (!currentUser || !canEditPlan()) return;
   withCloudRetry(() => {
     let n = 0;
-    (toolingData.saw || []).forEach(r => { if (need(r)) { r.grindTime = sawDefaultGrindTime(r); n++; } });
+    (toolingData.saw || []).forEach(r => { if (need(r)) { fix(r); n++; } });
     if (!n) return;
     persistState();
     if (document.getElementById('tbody-saw')) renderSawTable(pageState.saw || 1);
@@ -25225,6 +25243,13 @@ function sawGrindLockSync() {
   g.readOnly = true;
   g.style.background = 'var(--bg-muted, #eef1f5)';
   g.value = lock || '';
+  // OD หมดอายุ — เครื่องที่ตั้งค่าไว้ ล็อคเป็นค่าของเครื่อง · เครื่องที่ไม่มีค่า กรอกเองได้
+  const om = document.getElementById('f-saw-odmin');
+  if (om) {
+    const odLock = sawDefaultOdMin({ machine: mach });
+    if (odLock) { om.value = odLock; om.readOnly = true; om.style.background = 'var(--bg-muted, #eef1f5)'; om.title = '🔒 ' + sawOdMinLockNote(); }
+    else { if (om.readOnly) om.value = ''; om.readOnly = false; om.style.background = ''; om.title = ''; }
+  }
   const note = document.getElementById('f-saw-grind-note');
   if (note) note.textContent = lock ? '🔒 ' + sawGrindLockNote()
     : (mach ? '⚠ เครื่อง ' + mach + ' ไม่มีในตารางเวลาลับคม · ' : 'ใส่เครื่องผลิตแล้วระบบจะใส่เวลาให้ · ') + sawGrindLockNote();
@@ -25260,9 +25285,9 @@ function editSaw(idx) {
   if (g) g.value = r.grindTime == null ? '' : String(r.grindTime);
   const dl = document.getElementById('saw-machine-list');
   if (dl) dl.innerHTML = sawMachineNames().map(m => `<option value="${escapeHtmlAttr(m)}">`).join('');
-  sawGrindLockSync();
   const om = document.getElementById('f-saw-odmin');
   if (om) om.value = r.odMin == null ? '' : String(r.odMin);
+  sawGrindLockSync();
   const oc = document.getElementById('f-saw-odcur');
   if (oc) oc.value = r.odCur == null ? '' : String(r.odCur);
   // สถานะในตารางอิงระบบผลิต/งานลับคม — บอกไว้ใต้ช่อง กันงงว่าทำไมในตารางไม่ตรงกับที่ตั้ง
@@ -25291,7 +25316,7 @@ function editSaw(idx) {
         else cur[f] = v || '—';
       });
       cur.grindTime = sawDefaultGrindTime(cur) || cur.grindTime || '';   // ใช้ค่าของเครื่องเสมอ — ไม่มีให้กรอกเอง
-      cur.odMin = ((document.getElementById('f-saw-odmin') || {}).value || '').trim();
+      cur.odMin = sawDefaultOdMin(cur) || ((document.getElementById('f-saw-odmin') || {}).value || '').trim();
       cur.odCur = ((document.getElementById('f-saw-odcur') || {}).value || '').trim();
       // ตั้ง/เลิก "มีปัญหา" จากปุ่ม ✏️ ก็ลงประวัติเหมือนกดจากการ์ดบน Dashboard
       const isProblem = sawManualStatus(cur) === 'มีปัญหา';
@@ -25487,6 +25512,7 @@ function sawMachineAskDetails(title, cur, done) {
     fields: [
       { key: 'm', label: 'ชื่อเครื่องผลิต', value: cur ? cur.m : '', placeholder: 'เช่น P5' },
       { key: 'g', label: 'เวลาลับคมต่อใบ (นาที)', type: 'number', value: cur ? String(cur.grind || '') : '', placeholder: 'เช่น 40' },
+      { key: 'od', label: 'OD หมดอายุ (mm)', type: 'number', value: cur && cur.odMin ? String(cur.odMin) : '', placeholder: 'เช่น 600' },
       { key: 'gr', label: 'เครื่องลับ', type: 'select', value: cur ? String(cur.grinder) : '1', options: [['1', 'เครื่องลับ 1'], ['2', 'เครื่องลับ 2']] },
     ],
     onOk: v => {
@@ -25496,7 +25522,9 @@ function sawMachineAskDetails(title, cur, done) {
       const grind = Math.round(Number(v.g));
       if (!(grind > 0 && grind <= 600)) { alert('เวลาลับคมต้องเป็นตัวเลขนาที มากกว่า 0'); return false; }
       const grinder = Number(v.gr) === 2 ? 2 : 1;
-      done({ m: name, grind, grinder });
+      const odMin = Math.round(Number(v.od) * 10) / 10;
+      if (!(odMin > 0)) { alert('ใส่ OD หมดอายุเป็นตัวเลข mm'); return false; }
+      done({ m: name, grind, grinder, odMin });
     } });
 }
 function addSawMachine() {
@@ -25520,7 +25548,7 @@ function editSawMachineApply(mc, v) {
   withCloudRetry(() => {
     sawMachineCfg = sawMachineConfig().map(x => x.m === mc ? v : x);
     ((toolingData || {}).saw || []).forEach(r => {
-      if (sawMachineOf(r).toUpperCase() === mc) { r.machine = v.m; r.grindTime = String(v.grind); }
+      if (sawMachineOf(r).toUpperCase() === mc) { r.machine = v.m; r.grindTime = String(v.grind); if (v.odMin > 0) r.odMin = String(v.odMin); }
     });
     persistState();
     if (selectedSawMachine === mc) selectedSawMachine = v.m;
@@ -25903,6 +25931,9 @@ function moveSawMachine(idx, mc) {
     const r = ((toolingData || {}).saw || []).find(x => x.id === id);
     if (!r) return;
     r.machine = target || '—';
+    // ย้ายเครื่อง = ใช้เวลาลับคม / OD หมดอายุของเครื่องใหม่ ไม่ใช้ของเครื่องเดิม (ผู้ใช้ขอ 23 ธ.ค. 69)
+    if (sawDefaultGrindTime(r)) r.grindTime = sawDefaultGrindTime(r);
+    if (sawDefaultOdMin(r)) r.odMin = sawDefaultOdMin(r);
     persistState();
     // ไปที่เครื่องปลายทาง เลือกใบนี้ไว้ จะได้เห็นว่าย้ายไปแล้ว
     selectedSawMachine = target;
