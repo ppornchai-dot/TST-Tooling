@@ -2711,7 +2711,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.10';
+const APP_BUILD = '2026-12-23.11';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -16858,11 +16858,15 @@ function editPlanPiece(taskId, rollIdx) {
   if (!x) return;
   const scoped = getMatchingRollsForPlan(x.t.rollSet, x.t.rollColor);
   const cur = pieceMinutesOfTask(x.t, x.idx, scoped) || 0;
-  const v = prompt('เวลาทำงานของ ' + x.name + ' (นาที):', String(cur));
-  if (v === null) return;
-  const n = parseFloat(String(v).replace(',', '.'));
-  if (!isFinite(n) || n <= 0) { alert('กรุณาใส่จำนวนนาทีมากกว่า 0'); return; }
-  if (n === cur) return;
+  appFormModal({ title: 'แก้ไขเวลาทำงาน — ' + x.name,
+    fields: [{ key: 'min', label: 'เวลาทำงาน (นาที)', type: 'number', value: String(cur) }],
+    onOk: v => {
+      const n = parseFloat(String(v.min).replace(',', '.'));
+      if (!isFinite(n) || n <= 0) { alert('กรุณาใส่จำนวนนาทีมากกว่า 0'); return false; }
+      if (n !== cur) editPlanPieceApply(x, n);
+    } });
+}
+function editPlanPieceApply(x, n) {
   const ids = x.t.rollIds.map(Number);
   const pos = ids.indexOf(x.idx);
   x.t.rollMinutesOverride = { ...(x.t.rollMinutesOverride || {}), [x.t.rollIds[pos]]: n };
@@ -19069,6 +19073,56 @@ function escapeHtmlAttr(str) {
 // ชื่อ Size Roll มีเครื่องหมาย " อยู่ในตัวเอง (เช่น GI 3"x1-1/2" (75x38) Forming)
 // ถ้าวางลงใน onclick="..." ตรงๆ เครื่องหมายนั้นจะไปปิด attribute กลางทาง ปุ่มจะกดไม่ทำงานเลย
 // ต้อง escape สองชั้น: ชั้นในเป็นสตริง JS (\ กับ ') ชั้นนอกเป็น HTML attribute (" → &quot;)
+// ─── หน้าต่างกรอกข้อมูลกลางจอ (แทน prompt ของเบราว์เซอร์ — ผู้ใช้ขอ 23 ธ.ค. 69) ───
+// หน้าตาแบบเดียวกับฟอร์มเพิ่ม Tooling · fields: [{ key, label, value, placeholder, type: 'text'|'number'|'select', options: [[value, label]] }]
+// onOk(values) คืน false = ข้อมูลยังไม่ถูก ให้หน้าต่างค้างไว้ · Enter = บันทึก · Esc / คลิกนอกกรอบ = ยกเลิก
+function appFormModal(opt) {
+  const old = document.getElementById('app-form-overlay');
+  if (old) old.remove();
+  const ov = document.createElement('div');
+  ov.id = 'app-form-overlay';
+  ov.className = 'modal-overlay open';
+  ov.style.zIndex = '1100';
+  const fields = opt.fields || [];
+  const cols = fields.length >= 3 ? 'three' : fields.length === 2 ? 'two' : '';
+  const inputHtml = (fd, i) => {
+    const id = 'app-form-f' + i;
+    if (fd.type === 'select') return `<select class="form-select" id="${id}">${(fd.options || []).map(([v, l]) =>
+      `<option value="${escapeHtmlAttr(v)}"${String(v) === String(fd.value == null ? '' : fd.value) ? ' selected' : ''}>${escapeHtmlAttr(l)}</option>`).join('')}</select>`;
+    return `<input class="form-input" id="${id}" type="${fd.type === 'number' ? 'number' : 'text'}"${fd.type === 'number' ? ' inputmode="decimal" step="any"' : ''}
+      value="${escapeHtmlAttr(fd.value == null ? '' : fd.value)}" placeholder="${escapeHtmlAttr(fd.placeholder || '')}" autocomplete="off">`;
+  };
+  ov.innerHTML = `<div class="modal" style="max-width:${fields.length >= 3 ? 720 : fields.length === 2 ? 560 : 440}px;">
+    <div class="modal-head"><h3>${escapeHtmlAttr(opt.title || '')}</h3>
+      <button class="modal-close" type="button" data-cancel>✕</button></div>
+    <div class="modal-body">
+      ${opt.note ? `<div style="font-size:12.5px;color:var(--text-3);margin-bottom:12px;">${escapeHtmlAttr(opt.note)}</div>` : ''}
+      <div class="${cols ? 'modal-row ' + cols : ''}">${fields.map((fd, i) => `<div class="form-group"><label class="form-label">${escapeHtmlAttr(fd.label || '')}</label>${inputHtml(fd, i)}</div>`).join('')}</div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" type="button" data-cancel>ยกเลิก</button>
+      <button class="btn btn-primary" type="button" data-ok>✓ ${escapeHtmlAttr(opt.okText || 'บันทึก')}</button>
+    </div></div>`;
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const submit = () => {
+    const vals = {};
+    fields.forEach((fd, i) => { const el = document.getElementById('app-form-f' + i); vals[fd.key || i] = el ? String(el.value || '').trim() : ''; });
+    if (opt.onOk && opt.onOk(vals) === false) return;
+    close();
+  };
+  const onKey = e => {
+    if (!document.body.contains(ov)) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'Enter' && e.target && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); e.stopPropagation(); submit(); }
+  };
+  ov.addEventListener('click', e => {
+    if (e.target === ov || e.target.closest('[data-cancel]')) close();
+    else if (e.target.closest('[data-ok]')) submit();
+  });
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(ov);
+  setTimeout(() => { const first = document.getElementById('app-form-f0'); if (first) { first.focus(); if (first.select) first.select(); } }, 30);
+}
 function jsCallAttr(fnName, ...args) {
   const inner = args.map(a => "'" + String(a).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'").join(',');
   return escapeHtmlAttr(fnName + '(' + inner + ')');
@@ -25413,37 +25467,39 @@ function sawFillMachineOptions(cur) {
 // เพิ่ม/แก้ไข/ลบ เครื่องผลิตของทะเบียนใบเลื่อย (ผู้ใช้ขอ 23 ธ.ค. 69)
 // แต่ละเครื่องมีเวลาลับคมต่อใบ และเครื่องลับที่ใช้ (1/2) · แก้ชื่อ = ใบของเครื่องนั้นย้ายตาม
 // ลบได้เฉพาะเครื่องที่ไม่มีใบเลื่อย · ชื่อเครื่องต้องตรงกับระบบผลิต ไม่งั้นจับยอดตัดไม่ได้
-function sawMachineAskDetails(title, cur) {
-  const name = (prompt(title + '\nชื่อเครื่องผลิต (ต้องตรงกับชื่อในระบบผลิต เช่น P5)', cur ? cur.m : '') || '').trim().toUpperCase();
-  if (!name) return null;
-  if (sawMachineNames().some(m => m === name && (!cur || m !== cur.m))) { alert('มีเครื่อง ' + name + ' อยู่แล้ว'); return null; }
-  const g = prompt('เวลาลับคมต่อใบของเครื่อง ' + name + ' (นาที)', cur ? String(cur.grind || '') : '');
-  if (g == null) return null;
-  const grind = Math.round(Number(String(g).trim()));
-  if (!(grind > 0 && grind <= 600)) { alert('เวลาลับคมต้องเป็นตัวเลขนาที มากกว่า 0'); return null; }
-  const gr = prompt('ใช้เครื่องลับเครื่องไหน (1 หรือ 2)', cur ? String(cur.grinder) : '1');
-  if (gr == null) return null;
-  const grinder = Number(String(gr).trim());
-  if (grinder !== 1 && grinder !== 2) { alert('เครื่องลับต้องเป็น 1 หรือ 2'); return null; }
-  return { m: name, grind, grinder };
+function sawMachineAskDetails(title, cur, done) {
+  appFormModal({ title, note: 'ชื่อเครื่องต้องตรงกับชื่อในระบบผลิต ไม่อย่างนั้นจะจับยอดตัดของใบไม่ได้',
+    fields: [
+      { key: 'm', label: 'ชื่อเครื่องผลิต', value: cur ? cur.m : '', placeholder: 'เช่น P5' },
+      { key: 'g', label: 'เวลาลับคมต่อใบ (นาที)', type: 'number', value: cur ? String(cur.grind || '') : '', placeholder: 'เช่น 40' },
+      { key: 'gr', label: 'เครื่องลับ', type: 'select', value: cur ? String(cur.grinder) : '1', options: [['1', 'เครื่องลับ 1'], ['2', 'เครื่องลับ 2']] },
+    ],
+    onOk: v => {
+      const name = String(v.m || '').trim().toUpperCase();
+      if (!name) { alert('ใส่ชื่อเครื่องผลิตก่อน'); return false; }
+      if (sawMachineNames().some(m => m === name && (!cur || m !== cur.m))) { alert('มีเครื่อง ' + name + ' อยู่แล้ว'); return false; }
+      const grind = Math.round(Number(v.g));
+      if (!(grind > 0 && grind <= 600)) { alert('เวลาลับคมต้องเป็นตัวเลขนาที มากกว่า 0'); return false; }
+      const grinder = Number(v.gr) === 2 ? 2 : 1;
+      done({ m: name, grind, grinder });
+    } });
 }
 function addSawMachine() {
   if (!canEditPlan()) return;
-  const v = sawMachineAskDetails('เพิ่มเครื่องผลิต');
-  if (!v) return;
-  withCloudRetry(() => {
+  sawMachineAskDetails('เพิ่มเครื่องผลิต (ใบเลื่อย)', null, v => withCloudRetry(() => {
     sawMachineCfg = sawMachineConfig().filter(x => x.m !== v.m).concat([v]);
     persistState();
     selectedSawMachine = v.m; selectedSawBlade = null;
     renderSawTable(pageState.saw = 1);
-  });
+  }));
 }
 function editSawMachine(mc) {
   if (!canEditPlan()) return;
   const cur = sawMachineConfig().find(x => x.m === mc);
   if (!cur) return;
-  const v = sawMachineAskDetails('แก้ไขเครื่อง ' + mc, cur);
-  if (!v) return;
+  sawMachineAskDetails('แก้ไขเครื่อง ' + mc, cur, v => editSawMachineApply(mc, v));
+}
+function editSawMachineApply(mc, v) {
   const blades = ((toolingData || {}).saw || []).filter(r => sawMachineOf(r).toUpperCase() === mc);
   if (v.m !== mc && blades.length && !confirm('ใบเลื่อย ' + blades.length + ' ใบของเครื่อง ' + mc + ' จะย้ายไปเป็นเครื่อง ' + v.m + ' ด้วย — ยืนยัน?')) return;
   withCloudRetry(() => {
@@ -25780,11 +25836,13 @@ function openSawMoveMenu(ev, idx) {
 }
 function moveSawMachineOther(idx) {
   closeSawStatusMenu();
-  const v = prompt('ย้ายไปเครื่อง (พิมพ์ชื่อเครื่อง เช่น P5):', '');
-  if (v === null) return;
-  const mc = String(v).trim().toUpperCase();
-  if (!mc) return;
-  moveSawMachine(idx, mc);
+  appFormModal({ title: 'ย้ายใบเลื่อยไปเครื่องอื่น',
+    fields: [{ key: 'm', label: 'ย้ายไปเครื่อง', placeholder: 'เช่น P5' }],
+    onOk: v => {
+      const mc = String(v.m || '').trim().toUpperCase();
+      if (!mc) { alert('ใส่ชื่อเครื่องก่อน'); return false; }
+      moveSawMachine(idx, mc);
+    } });
 }
 function moveSawMachine(idx, mc) {
   closeSawStatusMenu();
@@ -26110,9 +26168,17 @@ function addCoilForMachineSize(mc, sz) {
 }
 function addCoilMachineSize(mc) {
   if (!canEditPlan()) return;
-  const sz = (prompt('Size Work Coil ที่จะเพิ่มให้เครื่อง ' + mc + ' (เช่น F 2"x1")') || '').trim();
-  if (!sz) return;
-  if (coilSizesOfMachine(mc).includes(sz)) { alert('เครื่อง ' + mc + ' มี Size ' + sz + ' อยู่แล้ว'); return; }
+  appFormModal({ title: 'เพิ่ม Size Work Coil — เครื่อง ' + mc,
+    note: 'Size ใหม่จะมี Work Coil No.1–3 ให้อัตโนมัติ',
+    fields: [{ key: 'sz', label: 'Size', placeholder: 'เช่น F 2"x1"' }],
+    onOk: v => {
+      const sz = String(v.sz || '').trim();
+      if (!sz) { alert('ใส่ Size ก่อน'); return false; }
+      if (coilSizesOfMachine(mc).includes(sz)) { alert('เครื่อง ' + mc + ' มี Size ' + sz + ' อยู่แล้ว'); return false; }
+      addCoilMachineSizeApply(mc, sz);
+    } });
+}
+function addCoilMachineSizeApply(mc, sz) {
   withCloudRetry(() => {
     const map = JSON.parse(JSON.stringify(coilMachineSizesMap()));
     (map[mc] = map[mc] || []).push(sz);
@@ -26242,8 +26308,16 @@ function coilMachineNameOk(name, except) {
 }
 function addCoilMachine() {
   if (!canEditPlan()) return;
-  const name = (prompt('ชื่อเครื่องผลิตที่จะเพิ่ม (เช่น P5)') || '').trim().toUpperCase();
-  if (!coilMachineNameOk(name)) return;
+  appFormModal({ title: 'เพิ่มเครื่องผลิต (Work Coil)',
+    fields: [{ key: 'm', label: 'ชื่อเครื่องผลิต', placeholder: 'เช่น P5' }],
+    onOk: v => {
+      const name = String(v.m || '').trim().toUpperCase();
+      if (!name) { alert('ใส่ชื่อเครื่องผลิตก่อน'); return false; }
+      if (!coilMachineNameOk(name)) return false;
+      addCoilMachineApply(name);
+    } });
+}
+function addCoilMachineApply(name) {
   withCloudRetry(() => {
     const list = coilMachines();
     if (!list.includes(name)) list.push(name);
@@ -26255,8 +26329,17 @@ function addCoilMachine() {
 }
 function renameCoilMachine(mc) {
   if (!canEditPlan()) return;
-  const name = (prompt('แก้ชื่อเครื่อง ' + mc + ' เป็น', mc) || '').trim().toUpperCase();
-  if (!name || name === mc || !coilMachineNameOk(name, mc)) return;
+  appFormModal({ title: 'แก้ไขเครื่อง ' + mc + ' (Work Coil)',
+    fields: [{ key: 'm', label: 'ชื่อเครื่องผลิต', value: mc }],
+    onOk: v => {
+      const name = String(v.m || '').trim().toUpperCase();
+      if (!name) { alert('ใส่ชื่อเครื่องผลิตก่อน'); return false; }
+      if (name === mc) return;
+      if (!coilMachineNameOk(name, mc)) return false;
+      setTimeout(() => renameCoilMachineApply(mc, name), 0);
+    } });
+}
+function renameCoilMachineApply(mc, name) {
   const n = (toolingData.coil || []).filter(r => coilMachineOf(r) === mc).length;
   if (n && !confirm('Work Coil ' + n + ' ตัวของเครื่อง ' + mc + ' จะย้ายไปเป็นเครื่อง ' + name + ' ด้วย — ยืนยัน?')) return;
   withCloudRetry(() => {
