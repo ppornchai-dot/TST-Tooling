@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-25.6';
+const APP_BUILD = '2026-12-25.7';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7293,8 +7293,23 @@ var PROD_SQ_FG_MAX_DAYS = 31;            // ยอดผลิตย้อนห
 var prodSqLive = { status: 'idle', at: 0, rounds: [], byKey: {}, removed: {}, error: null };
 var prodSqLoading = false;
 
-function prodSqLiveFor(setKeyStr) {
+function prodSqLiveRawFor(setKeyStr) {
   return (prodSqLive && prodSqLive.byKey[setKeyStr]) || null;
+}
+// เลือกชุดใหม่ให้เครื่องเอง (ปุ่ม "เลือกชุดที่ใช้งาน") หลังรอบที่ระบบผลิตบอกว่าชุดนี้ใส่อยู่ → ชุดนี้ถูกถอดแล้ว
+// (ผู้ใช้ขอ 25 ธ.ค. 69: เลือก GI 4"x2" ชุด 3 ให้ P4 แต่ชุด 5 ที่ระบบผลิตบอกว่าใส่อยู่ยังค้างในการ์ด) · ระบบผลิตเปิดรอบใหม่ทีหลัง = เชื่อระบบผลิต
+function prodSqSupersededFor(setKeyStr) {
+  const live = prodSqLiveRawFor(setKeyStr);
+  if (!live || !live.machine) return null;
+  const holder = sqSetOnMachine(live.machine);
+  if (!holder || holder === setKeyStr) return null;
+  const at = Date.parse(sqSetStatusAt[holder] || '');
+  const st = Date.parse(live.startedAt || '');
+  return at && (!st || at > st) ? { machine: live.machine, at: sqSetStatusAt[holder], by: holder } : null;
+}
+function prodSqLiveFor(setKeyStr) {
+  const live = prodSqLiveRawFor(setKeyStr);
+  return live && !prodSqSupersededFor(setKeyStr) ? live : null;
 }
 // สถานะที่การ์ดบน Dashboard ใช้ — ระบบผลิตบอกว่าอยู่บนเครื่อง = กำลังใช้งาน ไม่ว่าทะเบียนจะตั้งไว้อะไร
 // วางแผนแต่งไว้แล้ว (งานแต่ง Roll SQ ที่ยังไม่เสร็จ) = กำลังแต่ง — ย้ายจากการ์ดรอแต่งไปการ์ดกำลังแต่ง
@@ -7309,6 +7324,13 @@ function dashSqEffectiveStatus(setKeyStr) {
 function dashSqBaseStatus(setKeyStr) {
   if (prodSqLiveFor(setKeyStr)) return 'inuse';
   const st = sqSetStatusFor(setKeyStr);
+  // ถอดออกเพราะเลือกชุดอื่นให้เครื่องเอง → รอแต่ง (เหมือนระบบผลิตถอด) จนกว่าจะแต่งเสร็จหลังวันที่ถอด
+  const sup = prodSqSupersededFor(setKeyStr);
+  if (sup && st !== 'dressing' && st !== 'not-ready') {
+    const last = ((toolingData || {}).sq || []).filter(x => sqSetKey(x) === setKeyStr)
+      .map(x => String(x.lastService || '')).sort().pop() || '';
+    return last && last >= toISODate(new Date(sup.at)) ? 'ready' : 'waitdress';
+  }
   // เลือกเองว่าใส่เครื่อง (ปุ่ม "เลือกชุดที่ใช้งาน") หลังรอบที่ระบบผลิตถอดล่าสุด → กำลังใช้งาน
   if (st === 'inuse' && sqSetMachineFor(setKeyStr)) {
     const rm = prodSqRemovedFor(setKeyStr);
