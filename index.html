@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-25.3';
+const APP_BUILD = '2026-12-25.4';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -22124,7 +22124,7 @@ function openDressResetDialog(setName, colorKey, colorLabel) {
     ? '<span class="muted">ยังไม่มีข้อมูลการผลิต</span>'
     : `รอบนี้ผลิตไปแล้ว <b>${produced.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b> ตัน${
         pct == null ? '' : ` (<b>${pct}%</b> ของ ${perRound.toLocaleString()} ตันต่อรอบ)`}${
-        carry ? `<div style="font-size:11px;color:var(--text-3);">รวมยอดยกมาที่กรอกเอง ${carry.toLocaleString(undefined, { maximumFractionDigits: 2 })} ตัน</div>` : ''}`;
+        carry ? `<div style="font-size:11px;color:var(--text-3);">รวม${escapeHtmlAttr(carryTonText(carry, "ยอดยกมาที่กรอกเอง "))} ตัน</div>` : ''}`;
   document.getElementById('dressreset-prev').innerHTML = cur
     ? `รีครั้งล่าสุด: เริ่มนับตั้งแต่ <b>${escapeHtmlAttr(dressResetDateLabel(cur.from))}</b>${cur.by ? ' · โดย ' + escapeHtmlAttr(cur.by) : ''}`
     : 'ยังไม่เคยรี — ตอนนี้นับน้ำหนักตั้งแต่วันแรกที่มีข้อมูล';
@@ -22151,7 +22151,7 @@ function renderDressResetPreview() {
   const dayTon = producedTonForRollSet(set, colorKey, rollLifeFgByKeyDate, [from], from) || 0;
   const carry = rollCarryTonFor(set, colorKey);
   el.innerHTML = `${carry ? `<div style="font-size:11px;color:var(--text-3);margin-bottom:4px;">
-      ยอดยกมาที่กรอกเอง <b>${carry.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b> ตัน จะถูกล้างด้วย
+      ${carry < 0 ? "ยอดหักออกที่กรอกเอง" : "ยอดยกมาที่กรอกเอง"} <b>${Math.abs(carry).toLocaleString(undefined, { maximumFractionDigits: 2 })}</b> ตัน จะถูกล้างด้วย
       (เป็นยอดของรอบก่อนแต่ง) — กดยกเลิกการรีแล้วได้คืน</div>` : ''}หลังกดรี น้ำหนักผลิตของชุดนี้จะเป็น
     <b style="color:${band.color};">${after.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b> ตัน${
       pct == null ? '' : ` (<b style="color:${band.color};">${pct}%</b>)`}
