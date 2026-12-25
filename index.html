@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-25.4';
+const APP_BUILD = '2026-12-25.5';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -4895,9 +4895,19 @@ function sqCncPolishWork(from) {
   });
   const out = [];
   bySet.forEach((tasks, setName) => {
-    if (tasks.some(t => planTaskProgressState(t) !== 'done')) return;   // ยังแต่งไม่ครบชุด
     const fresh = tasks.filter(t => !t.autoPolishDone && taskDisplayDate(t) >= from);
-    if (fresh.length) out.push({ setName, tasks: fresh });
+    if (!fresh.length) return;
+    // ยังแต่งที่ CNC ไม่ครบชุด (วางแผนไว้ / กำลังแต่ง) — วางงานขัดไว้ล่วงหน้าเลย ต่อจากเวลาจบงานแต่งตามแผน
+    // (ผู้ใช้ถาม 25 ธ.ค. 69 "ทำไมวันนี้งาน SQ ไม่ขึ้นหน้าขัด Roll" — เดิมรอแต่งจบครบชุดก่อนจึงวางขัด)
+    let afterIso = null;
+    if (tasks.some(t => planTaskProgressState(t) !== 'done')) {
+      let endKey = '';
+      tasks.forEach(t => { const k = (t.endDate || t.date) + 'T' + (t.endTime || '00:00'); if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(k) && k > endKey) endKey = k; });
+      const d = endKey ? new Date(endKey + ':00') : null;
+      if (!d || isNaN(d)) return;
+      afterIso = d.toISOString();
+    }
+    out.push({ setName, tasks: fresh, afterIso });
   });
   return out;
 }
@@ -4916,7 +4926,8 @@ function sqCncPolishPlan(list) {
       x.tasks.forEach(t => (t.rollIds || []).forEach(i => want.add(i)));
       const ids = [...want].filter(i => rolls[i] && !toolingRetired(rolls[i])).sort((a, b) => a - b);
       const per = sqCncPolishMinutesFor(head.sizeSq);
-      at = ids.length ? planAutoTaskAtQueueEnd('polish', x.setName, ids, ids.map(i => rolls[i]), ids.map(() => per), true, true, null) : null;
+      // แต่งยังไม่จบ → เริ่มขัดไม่ก่อนเวลาจบงานแต่งตามแผน (afterIso) · แต่งจบแล้ว → ต่อท้ายคิวตั้งแต่ตอนนี้
+      at = ids.length ? planAutoTaskAtQueueEnd('polish', x.setName, ids, ids.map(i => rolls[i]), ids.map(() => per), true, x.afterIso || true, null) : null;
       if (at) made.push({ e: { set: planSetLabel(x.setName), colorLabel: '' }, wt: 'polish', verb: 'ขัด', n: ids.length, ...at });
     }
     if (head && (hasPolish || at)) {
