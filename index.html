@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-25.7';
+const APP_BUILD = '2026-12-25.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -6956,7 +6956,8 @@ function openSqSetStatusMenu(ev, setKeyStr) {
 function pickSqSetStatus(setKeyStr, status) {
   closeSqSetStatusMenu();
   if (!canEditPlan() || !SQ_SET_STATUS_META[status]) return;
-  if (status === 'ready' && sqProdWaitInfo(setKeyStr)) {
+  // ถอดจากเครื่องแล้ว (ระบบผลิตถอด / เลือกชุดอื่นให้เครื่องเอง) → ตั้งพร้อมใช้ = จดว่าแต่งแล้ววันนี้ ไม่งั้นยังขึ้นรอแต่ง (เจอจริง 25 ธ.ค. 69 GI 4"x2" ชุด 5)
+  if (status === 'ready' && (sqProdWaitInfo(setKeyStr) || prodSqSupersededFor(setKeyStr))) {
     const today = toISODate(new Date());
     withCloudRetry(() => {
       (toolingData.sq || []).forEach(x => { if (sqSetKey(x) === setKeyStr) x.lastService = today; });
