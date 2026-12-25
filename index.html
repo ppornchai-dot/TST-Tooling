@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-25.2';
+const APP_BUILD = '2026-12-25.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -5771,7 +5771,7 @@ function renderReleasedStatusList() {
          ${u.leftTon == null ? '' : (u.leftTon > 0
             ? ` · เหลือ ${u.leftTon.toLocaleString(undefined, { maximumFractionDigits: 2 })} ตัน`
             : ` · <b style="color:var(--red);">เกินมา ${Math.abs(u.leftTon).toLocaleString(undefined, { maximumFractionDigits: 2 })} ตัน</b>`)}
-         ${u.carryTon ? `<br><span style="font-size:10px;">รวมยกมา ${u.carryTon.toLocaleString(undefined, { maximumFractionDigits: 2 })} ตัน</span>` : ''}`;
+         ${u.carryTon ? `<br><span style="font-size:10px;">${escapeHtmlAttr(carryTonText(u.carryTon, 'รวมยกมา '))} ตัน</span>` : ''}`;
     const advice = u.prodPct == null ? ''
       : (u.prodPct >= 100 ? '<span style="color:var(--red);font-weight:700;">เกินรอบการแต่งแล้ว — ควรไปแต่ง</span>'
         : (u.prodPct > 90 ? '<span style="color:var(--amber);font-weight:700;">ใกล้ครบรอบการแต่ง</span>'
@@ -5885,7 +5885,7 @@ function rollUsageForSetColor(setName, colorKey) {
     dressReset ? dressReset.from : null);
   const carryTon = rollCarryTonFor(setName, colorKey);
   const producedTon = (fgTon == null && !carryTon) ? null
-    : Math.round(((fgTon || 0) + carryTon) * 100) / 100;
+    : carryAddTon(fgTon, carryTon);
   const prodPct = (producedTon != null && usedTon > 0)
     ? Math.round(producedTon / usedTon * 1000) / 10 : null;
   const leftTon = (usedTon != null && producedTon != null)
@@ -5943,7 +5943,7 @@ function renderDashboardRollWeight() {
              border:1px solid ${color};background:${bg};margin-bottom:6px;transition:filter .12s;"
       onmouseover="this.style.filter='brightness(0.97)'" onmouseout="this.style.filter='none'"
       title="${escapeHtmlAttr('ผลิต ' + (g.producedTon || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })
-        + ' / ' + (g.usedTon || 0).toLocaleString() + ' ตันต่อรอบ' + (g.carryTon ? ' (รวมยกมา ' + g.carryTon.toLocaleString() + ')' : '')
+        + ' / ' + (g.usedTon || 0).toLocaleString() + ' ตันต่อรอบ' + (g.carryTon ? ' (' + carryTonText(g.carryTon, 'รวมยกมา ') + ')' : '')
         + ' — กดเพื่อเลือกสถานะของชุดนี้ (หรือเปิดดูในทะเบียน Tooling)')}">
       <span style="flex:1;min-width:0;">
         <span style="display:block;font-size:13px;font-weight:700;color:var(--text-1);">${escapeHtmlAttr(g.set)}</span>
@@ -21548,16 +21548,16 @@ async function renderProdWeight(force) {
           // ตันของแต่ละวัน — ว่าง (null) ถ้าวันนั้นไม่มียอด เพื่อให้ช่องใน Excel ว่างจริง ไม่ใช่เลข 0
           cells: cells.map(x => (x.kg ? ton(x.kg) : null)),
           flags: cells.map(x => (x.kg ? ((x.inferred ? '*' : '') + (x.shareKg ? '⁺' : '') + (x.dateGuessKg ? 'ᵈ' : '')) : '')),
-          total: Math.round((ton(rowKg) + carryTon) * 100) / 100,
+          total: carryAddTon(ton(rowKg), carryTon),
         });
         return `<tr>
         <td class="pw-fz1" title="${escapeHtmlAttr(setName)}"><strong style="color:${catColor};">${escapeHtmlAttr(cat || setName)}</strong></td>
         <td class="pw-fz2"><span style="display:inline-flex;align-items:center;gap:6px;">
           <span style="width:9px;height:9px;border-radius:50%;background:${c.dot};flex-shrink:0;"></span>${escapeHtmlAttr(c.label)}</span></td>
         <td style="text-align:right;">
-          <input type="number" min="0" step="0.01" inputmode="decimal" class="form-input"
+          <input type="number" step="0.01" inputmode="text" class="form-input"
             value="${carryTon ? escapeHtmlAttr(carryTon) : ''}" placeholder="0"
-            style="width:82px;padding:3px 7px;font-size:12px;text-align:right;${carryTon ? 'font-weight:700;color:var(--accent);' : ''}"
+            style="width:82px;padding:3px 7px;font-size:12px;text-align:right;${carryTon ? 'font-weight:700;color:' + (carryTon < 0 ? 'var(--red)' : 'var(--accent)') + ';' : ''}"
             title="${carryReset
               ? escapeHtmlAttr('ชุดนี้กดรีน้ำหนักแล้ว (เริ่มนับ ' + dressResetDateLabel(carryReset.from) + ') — ตัวเลขที่กรอกตรงนี้บวกเข้ารอบใหม่')
               : 'น้ำหนักที่ชุดนี้ผลิตไปแล้วก่อนช่วงข้อมูลที่ระบบมี — กรอกเอง ใช้บวกเข้า % การใช้รอบการแต่งในหน้าอายุ Tooling'}"
@@ -21582,9 +21582,9 @@ async function renderProdWeight(force) {
         }).join('')}
         <td style="text-align:right;font-weight:800;color:${(rowKg || carryTon) ? 'var(--text-1)' : 'var(--text-3)'};"
           ${carryTon ? `title="${escapeHtmlAttr('ผลิตในช่วงที่เลือก ' + ton(rowKg).toLocaleString(undefined, { maximumFractionDigits: 2 })
-            + ' ตัน + ยกมาที่กรอกเอง ' + carryTon.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' ตัน')}"` : ''}>
-          ${fmt(Math.round((ton(rowKg) + carryTon) * 100) / 100)}
-          ${carryTon ? `<div style="font-size:10px;font-weight:600;color:var(--accent);">+ยกมา ${escapeHtmlAttr(carryTon.toLocaleString(undefined, { maximumFractionDigits: 2 }))}</div>` : ''}</td>
+            + ' ตัน ' + (carryTon < 0 ? '− หักออกที่กรอกเอง ' : '+ ยกมาที่กรอกเอง ') + Math.abs(carryTon).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' ตัน')}"` : ''}>
+          ${fmt(carryAddTon(ton(rowKg), carryTon))}
+          ${carryTon ? `<div style="font-size:10px;font-weight:600;color:${carryTon < 0 ? 'var(--red)' : 'var(--accent)'};">${escapeHtmlAttr(carryTonText(carryTon, '+ยกมา '))}</div>` : ''}</td>
       </tr>`;
       }).join('');
     }).join('');
@@ -21716,7 +21716,7 @@ async function renderProdWeight(force) {
     ตัวเลขที่มี <b style="color:var(--accent);">⁺</b> คือรวมน้ำหนักของขนาดอื่นที่มาใช้ <b>Forming</b> ชุดนี้ร่วมด้วย
     (GS 1-1/2" → GS 2"x1" · GI 1-1/2" → GI 2"x1" · GI 3"x3" → GI 4"x2") —
     แถวรวมท้ายตารางยังนับขนาดละครั้งตามยอดผลิตจริง ไม่บวกซ้ำจากการใช้ Forming ร่วม<br>
-    คอลัมน์ <b>ยกมา (ตัน)</b> กรอกเองได้ สำหรับรอบการแต่งที่เริ่มเดินมาก่อนช่วงที่ระบบมีข้อมูล —
+    คอลัมน์ <b>ยกมา (ตัน)</b> กรอกเองได้ (ใส่ค่าติดลบ เช่น -50 = หักน้ำหนักออก 50 ตัน) สำหรับรอบการแต่งที่เริ่มเดินมาก่อนช่วงที่ระบบมีข้อมูล —
     <b>ถูกบวกเข้าคอลัมน์รวมและแถวรวมท้ายตารางด้วย</b> (ช่องที่มียกมาจะเขียนกำกับ <b style="color:var(--accent);">+ยกมา</b> ไว้)
     ดังนั้นยอดรวมจะ<b>มากกว่า</b>ยอดจริงจาก TST Production อยู่เท่ากับยอดยกมา — ดูยอดผลิตล้วนๆ ได้ที่บรรทัดเล็กใต้ยอดรวม
     หรือรวมคอลัมน์รายวัน (คอลัมน์วันเป็นยอดผลิตจริงล้วน ไม่มียกมาปน)
@@ -22014,11 +22014,18 @@ function rollCarryTonRaw(setName, colorKey) {
 function rollCarryTonFor(setName, colorKey) {
   return rollCarryTonRaw(setName, colorKey);
 }
+// ยกมาติดลบ = หักน้ำหนักออก (ผู้ใช้ขอ 25 ธ.ค. 69) — ข้อความกำกับตามเครื่องหมาย
+function carryTonText(v, prefix) {
+  const a = Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return v < 0 ? 'หักออก ' + a : (prefix || 'ยกมา ') + a;
+}
+// น้ำหนักรวมหลังบวก/หักยกมา — หักจนติดลบไม่ได้ (ต่ำสุด 0)
+function carryAddTon(base, carry) { return Math.max(0, Math.round(((base || 0) + (carry || 0)) * 100) / 100); }
 function setRollCarryTon(setName, colorKey, raw) {
   // ชุดที่รีแล้วก็แก้ได้ (ผู้ใช้ขอ 25 ธ.ค. 69)
   const key = rollDressResetKey(setName, colorKey);
   const n = parseFloat(String(raw == null ? '' : raw).replace(/,/g, '').trim());
-  const val = isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  const val = isFinite(n) && n !== 0 ? Math.round(n * 100) / 100 : null;   // ติดลบได้ = หักออก
   if (rollCarryTonRaw(setName, colorKey) === (val || 0)) return; // ไม่ได้เปลี่ยนค่า ไม่ต้องเขียนขึ้น cloud
   // ผ่าน withCloudRetry เหมือนการแก้อื่น — เครื่องอื่นเขียนพร้อมกันแล้วข้อมูลจาก cloud มาทับ ค่าที่กรอกจะถูกใส่ซ้ำให้
   // (เดิมไม่ผ่าน: กรอกแล้ว 'เด้งหาย' ไม่ขึ้น cloud — ผู้ใช้แจ้ง 25 ธ.ค. 69)
@@ -22108,7 +22115,7 @@ function openDressResetDialog(setName, colorKey, colorLabel) {
   const cur = rollDressResetFor(setName, colorKey);
   const carry = rollCarryTonFor(setName, colorKey);
   const fgTon = producedTonForRollSet(setName, colorKey, rollLifeFgByKeyDate, rollLifeFgDates, cur ? cur.from : null);
-  const produced = (fgTon == null && !carry) ? null : Math.round(((fgTon || 0) + carry) * 100) / 100;
+  const produced = (fgTon == null && !carry) ? null : carryAddTon(fgTon, carry);
   const perRound = rollSetUsageTon(setName);
   const pct = (produced != null && perRound > 0) ? Math.round(produced / perRound * 1000) / 10 : null;
   document.getElementById('dressreset-target').innerHTML =
