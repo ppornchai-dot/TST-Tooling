@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-25.1';
+const APP_BUILD = '2026-12-25.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -22015,20 +22015,20 @@ function rollCarryTonFor(setName, colorKey) {
   return rollCarryTonRaw(setName, colorKey);
 }
 function setRollCarryTon(setName, colorKey, raw) {
-  const reset = null;   // ชุดที่รีแล้วก็แก้ได้ (ผู้ใช้ขอ 25 ธ.ค. 69)
-  if (reset) {
-    alert('ชุดนี้กดรีน้ำหนักแล้ว (เริ่มนับ ' + dressResetDateLabel(reset.from) + ')\n'
-      + 'รอบใหม่เริ่มจากศูนย์ จึงไม่นับยอดยกมา — ถ้าต้องการใช้ยกมา ให้กด "ยกเลิกการรี" ที่หน้าอายุ Tooling ก่อน');
-    if (typeof renderProdWeight === 'function') renderProdWeight();   // วาดกลับเป็นค่าเดิม
-    return;
-  }
+  // ชุดที่รีแล้วก็แก้ได้ (ผู้ใช้ขอ 25 ธ.ค. 69)
   const key = rollDressResetKey(setName, colorKey);
   const n = parseFloat(String(raw == null ? '' : raw).replace(/,/g, '').trim());
-  const before = rollCarryTonFor(setName, colorKey);
-  if (!isFinite(n) || n <= 0) delete rollCarryTon[key];
-  else rollCarryTon[key] = Math.round(n * 100) / 100;
-  if (rollCarryTonFor(setName, colorKey) === before) return; // ไม่ได้เปลี่ยนค่า ไม่ต้องเขียนขึ้น cloud
-  persistState();
+  const val = isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  if (rollCarryTonRaw(setName, colorKey) === (val || 0)) return; // ไม่ได้เปลี่ยนค่า ไม่ต้องเขียนขึ้น cloud
+  // ผ่าน withCloudRetry เหมือนการแก้อื่น — เครื่องอื่นเขียนพร้อมกันแล้วข้อมูลจาก cloud มาทับ ค่าที่กรอกจะถูกใส่ซ้ำให้
+  // (เดิมไม่ผ่าน: กรอกแล้ว 'เด้งหาย' ไม่ขึ้น cloud — ผู้ใช้แจ้ง 25 ธ.ค. 69)
+  withCloudRetry(() => {
+    if (val == null) delete rollCarryTon[key]; else rollCarryTon[key] = val;
+    persistState();
+  });
+  // วาดตารางใหม่ให้คอลัมน์รวม / แถวรวมขึ้นยอดที่บวกยกมาแล้วทันที (ใช้ข้อมูลน้ำหนักที่โหลดไว้แล้ว)
+  if (typeof renderProdWeight === 'function' && document.getElementById('page-history')
+      && document.getElementById('page-history').classList.contains('active')) renderProdWeight();
   // หน้าอายุ Tooling คิด % จากค่านี้ ถ้าเปิดอยู่ต้องอัปเดตตาม ไม่ต้องรอสลับหน้า
   if (typeof renderRollLife === 'function') renderRollLife();
 }
