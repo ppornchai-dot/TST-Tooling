@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-23.17';
+const APP_BUILD = '2026-12-25.1';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -21538,7 +21538,7 @@ async function renderProdWeight(force) {
         // ยอดยกมาถูกบวกเข้าคอลัมน์ "รวม" และแถวรวมท้ายตารางด้วย (ตามที่ผู้ใช้กำหนด)
         // ทำให้สองค่านั้นไม่เท่ากับยอดจริงจาก TST Production อีกแล้ว จึงแยกโชว์ "ผลิต + ยกมา" กำกับไว้ทุกจุด
         // ส่วนคอลัมน์รายวันยังเป็นยอดผลิตจริงล้วนๆ ไม่มีการยกมาปน (ยกมาไม่ผูกกับวันใดวันหนึ่ง)
-        // ชุดที่กดรีแล้วไม่นับยกมา — ช่องกรอกจึงถูกปิด และไม่บวกเข้าคอลัมน์รวม
+        // ชุดที่กดรีแล้ว: ตอนรีระบบล้างยกมาของรอบเก่าแล้ว — กรอกใหม่ได้ (ผู้ใช้ขอ 25 ธ.ค. 69) และบวกเข้าคอลัมน์รวม
         const carryReset = rollDressResetFor(setName, c.key);
         const carryTon = rollCarryTonFor(setName, c.key);
         carryTotal += carryTon;
@@ -21556,12 +21556,10 @@ async function renderProdWeight(force) {
           <span style="width:9px;height:9px;border-radius:50%;background:${c.dot};flex-shrink:0;"></span>${escapeHtmlAttr(c.label)}</span></td>
         <td style="text-align:right;">
           <input type="number" min="0" step="0.01" inputmode="decimal" class="form-input"
-            value="${carryTon ? escapeHtmlAttr(carryTon) : ''}" placeholder="${carryReset ? 'ไม่นับ' : '0'}"
-            ${carryReset ? 'disabled' : ''}
-            style="width:82px;padding:3px 7px;font-size:12px;text-align:right;${carryTon ? 'font-weight:700;color:var(--accent);' : ''}${carryReset ? 'opacity:.55;' : ''}"
+            value="${carryTon ? escapeHtmlAttr(carryTon) : ''}" placeholder="0"
+            style="width:82px;padding:3px 7px;font-size:12px;text-align:right;${carryTon ? 'font-weight:700;color:var(--accent);' : ''}"
             title="${carryReset
-              ? escapeHtmlAttr('ชุดนี้กดรีน้ำหนักแล้ว (เริ่มนับ ' + dressResetDateLabel(carryReset.from) + ') — รอบใหม่เริ่มจากศูนย์ จึงไม่นับยอดยกมา'
-                + ' ถ้าต้องการใช้ยกมา ให้กด "ยกเลิกการรี" ที่หน้าอายุ Tooling ก่อน')
+              ? escapeHtmlAttr('ชุดนี้กดรีน้ำหนักแล้ว (เริ่มนับ ' + dressResetDateLabel(carryReset.from) + ') — ตัวเลขที่กรอกตรงนี้บวกเข้ารอบใหม่')
               : 'น้ำหนักที่ชุดนี้ผลิตไปแล้วก่อนช่วงข้อมูลที่ระบบมี — กรอกเอง ใช้บวกเข้า % การใช้รอบการแต่งในหน้าอายุ Tooling'}"
             onchange="${jsCallAttrValue('setRollCarryTon', setName, c.key)}"></td>
         ${cells.map(x => {
@@ -22011,12 +22009,13 @@ function rollCarryTonRaw(setName, colorKey) {
 // เพราะการรี = เริ่มรอบใหม่จากศูนย์ ยอดยกมาเป็นของรอบก่อนแต่ง ถ้ายังบวกอยู่จะเกินความจริง
 // (ตอนกดรีระบบล้างค่าให้แล้ว แต่กันไว้อีกชั้น เผื่อมีการกรอกเข้ามาใหม่หลังรี)
 // กด "ยกเลิกการรี" แล้วยกมาจะกลับมานับตามปกติ (ค่าเดิมถูกเก็บไว้ในรายการรี)
+// แก้ 25 ธ.ค. 69 (ผู้ใช้ขอให้แก้ตัวเลขได้ทุกชุด): ชุดที่รีแล้วก็กรอกยกมาได้ และนับตามที่กรอก
+//   ตอนกดรีระบบล้างยอดยกมาของรอบเก่าให้อยู่แล้ว (เก็บไว้ใน carryCleared) — ค่าที่กรอกหลังรีจึงเป็นของรอบใหม่ที่ตั้งใจใส่
 function rollCarryTonFor(setName, colorKey) {
-  if (rollDressResetFor(setName, colorKey)) return 0;
   return rollCarryTonRaw(setName, colorKey);
 }
 function setRollCarryTon(setName, colorKey, raw) {
-  const reset = rollDressResetFor(setName, colorKey);
+  const reset = null;   // ชุดที่รีแล้วก็แก้ได้ (ผู้ใช้ขอ 25 ธ.ค. 69)
   if (reset) {
     alert('ชุดนี้กดรีน้ำหนักแล้ว (เริ่มนับ ' + dressResetDateLabel(reset.from) + ')\n'
       + 'รอบใหม่เริ่มจากศูนย์ จึงไม่นับยอดยกมา — ถ้าต้องการใช้ยกมา ให้กด "ยกเลิกการรี" ที่หน้าอายุ Tooling ก่อน');
