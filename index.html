@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-25.5';
+const APP_BUILD = '2026-12-25.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -7262,9 +7262,12 @@ function dashSqInUseCardHtml(sets) {
     title: 'ชุด Roll SQ กำลังใช้งาน', color: 'var(--inuse)',
     emptyText: 'ยังไม่มีชุด Roll SQ ที่กำลังใช้งาน',
     groups: [{ key: 'inuse', label: 'กำลังใช้งาน', color: 'var(--inuse)', bg: 'var(--inuse-dim)' }],
-    // เอาปุ่ม "เลือกชุดที่ใช้งาน" ออกแล้ว — ชุดที่ใช้งานมาจากระบบผลิตโดยตรง ไม่ต้องเลือกเอง
+    // ปุ่ม "เลือกชุดที่ใช้งาน" ใส่คืนแล้ว (ผู้ใช้ขอ 25 ธ.ค. 69) — ไว้ตั้งเองตอนข้อมูลระบบผลิตไม่ครบ/ไม่ตรง · เดิม: ชุดที่ใช้งานมาจากระบบผลิตโดยตรง ไม่ต้องเลือกเอง
     // (ฟังก์ชัน openSqInUsePicker ยังอยู่ ถ้าจะเอาปุ่มกลับมาแค่ใส่คืนตรงนี้)
-    action: prodSqStatusHtml(),
+    action: prodSqStatusHtml() + (canEditPlan() ? `<button class="btn" onclick="openSqInUsePicker()"
+      style="margin-left:10px;font-size:13px;font-weight:800;padding:6px 14px;border-radius:8px;
+             background:var(--inuse);color:#fff;border:1px solid var(--inuse);box-shadow:0 1px 3px rgba(79,122,0,.35);">
+      ✎ เลือกชุดที่ใช้งาน</button>` : ''),
     extra: sqFormingMismatchBannerHtml() + prodSqUnmatchedHtml(),
   });
 }
@@ -7306,6 +7309,12 @@ function dashSqEffectiveStatus(setKeyStr) {
 function dashSqBaseStatus(setKeyStr) {
   if (prodSqLiveFor(setKeyStr)) return 'inuse';
   const st = sqSetStatusFor(setKeyStr);
+  // เลือกเองว่าใส่เครื่อง (ปุ่ม "เลือกชุดที่ใช้งาน") หลังรอบที่ระบบผลิตถอดล่าสุด → กำลังใช้งาน
+  if (st === 'inuse' && sqSetMachineFor(setKeyStr)) {
+    const rm = prodSqRemovedFor(setKeyStr);
+    const at = Date.parse(sqSetStatusAt[setKeyStr] || '');
+    if (!rm || (at && at > Date.parse(rm.endedAt))) return 'inuse';
+  }
   // ตั้งเองว่า กำลังแต่ง / ไม่พร้อมใช้ ไว้ — เชื่อที่ตั้งเอง
   if (st === 'dressing' || st === 'not-ready') return st;
   // ฝ่ายผลิตถอดออกแล้ว และยังไม่ได้แต่งหลังถอด → รอแต่ง (แบบเดียวกับใบเลื่อยที่ถอดแล้วขึ้นรอลับคม)
@@ -24055,7 +24064,8 @@ function setSqSetMachine(setKeyStr, machine) {
         }
       });
       sqSetMachine[setKeyStr] = mc;
-      sqSetStatus[setKeyStr] = 'inuse';   // ใส่เครื่องแล้ว = กำลังใช้งาน ให้สองที่ตรงกันเสมอ
+      sqSetStatus[setKeyStr] = 'inuse';
+      sqSetStatusAt[setKeyStr] = new Date().toISOString();   // เวลาที่ตั้งเอง — ใส่หลังระบบผลิตถอดชุดนี้ = เชื่อที่ตั้งเอง   // ใส่เครื่องแล้ว = กำลังใช้งาน ให้สองที่ตรงกันเสมอ
     } else {
       delete sqSetMachine[setKeyStr];
       // ถอดออกจากเครื่องแล้วไม่ใช่ "กำลังใช้งาน" อีก — ส่วนจะไปแต่งต่อไหมให้เลือกเองที่ดรอปดาวน์สถานะ
