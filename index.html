@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-26.3';
+const APP_BUILD = '2026-12-26.6';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11155,7 +11155,11 @@ function addCompanyHoliday(quiet) {
       companyHolidaySeq = Math.max(companyHolidaySeq, ...companyHolidays.map(h => parseInt(String(h.id).replace(/\D/g, ''), 10) || 0)) + 1;
       companyHolidays.push({ id: 'HD-' + String(companyHolidaySeq).padStart(4, '0'), date, name });
       // งานที่วางไว้ในวันนั้นแล้ว ย้ายไปวันทำงานถัดไป
-      try { if (autoFixPlanSequencing()) mergeAdjacentPlanTasks(); } catch (e) { /* ข้าม */ }
+      try {
+        autoFixPlanSequencing();
+        if (splitPlanTasksAcrossDayOff()) autoFixPlanSequencing();
+        mergeAdjacentPlanTasks();
+      } catch (e) { /* ข้าม */ }
     }
     persistState();
   });
@@ -15993,6 +15997,22 @@ function planGapCloseTarget(t, targetDate, targetTime) {
   if (k < dailyTodayIso() + ' ' + nowHHMM()) return null;
   return k < t.date + ' ' + t.startTime ? adv : null;
 }
+// งานแรกของวันที่ช่วงเช้าว่าง (งานก่อนหน้าจบตั้งแต่วันก่อน) → เริ่มที่ต้นกะของวันนั้นเลย
+// (ผู้ใช้ขอ 26 ธ.ค. 69: วันที่ 4 ม.ค. ว่าง 08:00–10:00 แต่งาน CNC เริ่ม 10:00)
+//   ไม่ดึงข้ามไปวันก่อน — แค่ปิดช่องว่างช่วงต้นวันของวันที่งานอยู่ · ใบเลื่อยมีกติกาของตัวเอง ไม่ยุ่ง
+function planDayStartGapTarget(t, targetDate, targetTime) {
+  if (!t || t.workType === 'saw' || t.otherWork || planTaskProgressState(t) !== 'wait') return null;
+  const day = taskDisplayDate(t);
+  const tDay = sessionOwningDate(targetDate, targetTime, taskSessionShiftKey(t), t.workType);
+  if (!day || !tDay || tDay >= day) return null;
+  const sched = planScheduleShiftFor(t.workType, t.shift);
+  const caps = t.otCapMinutesByShift || {};
+  let adv = advanceToShiftWindow(sched, day, (SHIFTS[sched] || SHIFTS.morning).start || '08:00', caps, t.workType);
+  if (!adv || !adv.date || !adv.time) return null;
+  adv = planNotPastPoint(t, adv.date, adv.time);
+  if (!adv || adv.date !== day && taskDisplayDate({ ...t, date: adv.date, startTime: adv.time }) !== day) return null;
+  return adv.date + ' ' + adv.time < t.date + ' ' + t.startTime ? adv : null;
+}
 // เวลาเร็วสุดที่งานที่ระบบวางเองจากการถอด (SQ/ใบเลื่อย) เริ่มได้ = เวลาถอดจากเครื่อง → { date, time } หรือ null
 //   งานเก่าที่ยังไม่มีช่อง notBefore อ่านจากเวลาถอดที่จดไว้ที่ Roll/ใบ (autoPlanFor) — ถ้าเวลานั้นไม่เลยเวลาจบตามแผนของงาน
 function planTaskNotBefore(t) {
@@ -16034,6 +16054,8 @@ function autoFixPlanSequencing() {
   const workTypes = Object.keys(PLAN_WORKTYPE_META);
   // งานที่ถูกย้ายออกจากวันหยุดในรอบนี้ — เวลาเริ่มชนกับงานเดิมของวันนั้น ให้ขึ้นก่อน (เดิมอยู่ก่อนในคิว)
   const offMoved = new Set();
+  // งานที่ถูกดึงขึ้นไปต้นวัน (planDayStartGapTarget) → id: จุดต่อเดิมของเวลาจบ · ใบถัดไปที่เคยต่อกันสนิทดึงตามขึ้นไปด้วย
+  const pulledOld = new Map();
   let anyChanged = false;
   let changed = true;
   let guard = 0;
@@ -16141,8 +16163,19 @@ function autoFixPlanSequencing() {
           const planned = nextValidPlanContinuePoint(schedPrev, prev.endDate || prev.date, prev.endTime, prev.otCapMinutesByShift, prev.workType);
           const follow = liveEnd && !PLAN_GAP_CLOSE_TYPES.includes(cur.workType)
             && curKey === planned.date + ' ' + planned.time && planTaskProgressState(cur) === 'wait';
-          const g = follow ? planFollowActualTarget(cur, targetDate, targetTime) : planGapCloseTarget(cur, targetDate, targetTime);
+          let g = follow ? planFollowActualTarget(cur, targetDate, targetTime) : planGapCloseTarget(cur, targetDate, targetTime);
+          let pulled = false;
+          if (!g) {
+            const old = pulledOld.get(prev.id);
+            if (old && curKey === old && !cur.otherWork && planTaskProgressState(cur) === 'wait') g = planFollowActualTarget(cur, targetDate, targetTime);
+            if (!g) g = planDayStartGapTarget(cur, targetDate, targetTime);
+            pulled = !!g;
+          }
           if (!g) continue;
+          if (pulled) {
+            const o = nextValidPlanContinuePoint(planScheduleShiftFor(cur.workType, cur.shift), cur.endDate || cur.date, cur.endTime, cur.otCapMinutesByShift, cur.workType);
+            pulledOld.set(cur.id, o.date + ' ' + o.time);
+          }
           targetDate = g.date; targetTime = g.time;
         }
         if (planTaskTimeLocked(cur)) continue; // ทำเสร็จแล้ว/อดีต — ไม่ขยับ (prev ยังใช้เป็นจุดต่อเวลาให้งานถัดไปได้ตามเดิม)
@@ -16293,6 +16326,7 @@ function tidyPlanAfterStateLoad(fromCloud) {
   if (splitMixedSawGrinderTasks()) changed = true;
   if (refreshPlanTaskEndTimes()) changed = true;
   if (autoFixPlanSequencing()) changed = true;
+  try { if (splitPlanTasksAcrossDayOff()) { changed = true; autoFixPlanSequencing(); } } catch (e) { /* ข้าม */ }
   if (autoFillOtTails()) changed = true;
   // เดิมเรียก autoFillPlanDayTails() ตรงนี้ด้วย — เอาออกแล้ว
   // ฟังก์ชันนี้ถูกเรียกทุกครั้งที่ได้ข้อมูลใหม่จาก cloud (เปิดหน้า · realtime · กลับมาที่แท็บ)
@@ -16316,6 +16350,70 @@ function tidyPlanAfterStateLoad(fromCloud) {
   return changed;
 }
 
+// งานที่ยังไม่เริ่มแล้วเวลาทำลากข้ามวันหยุด (เช่น กะดึกเสาร์ 26 ธ.ค. → ต่อ 4 ม.ค. 08:00–10:00 หลังหยุดปีใหม่)
+// ตัดเป็นใบแยก ส่วนที่เหลือไปอยู่ต้นกะของวันทำงานถัดไป ให้เห็นในวันนั้นจริง
+// (ผู้ใช้ขอ 26 ธ.ค. 69: วันที่ 4 ช่วงเช้าดูว่างแต่งานเริ่ม 10:00 — เวลา 08:00–10:00 ถูกนับเป็นของใบวันที่ 26)
+// ตัดเฉพาะจุดที่มีวันหยุดคั่น — รอยต่อกะธรรมดาไม่ตัด (คงรูปแบบงานเดิม) · ใบเลื่อยไม่ตัด (ห้ามตัดใบคร่อมวัน)
+function splitPlanTasksAcrossDayOff() {
+  let changed = false;
+  const out = [];
+  planTasks.forEach(t => {
+    const keep = () => out.push(t);
+    if (!['cnc', 'polish', 'sq'].includes(t.workType) || t.otherWork) return keep();
+    if (!t.startTime || t.startTime === '—' || !t.endTime || t.endTime === '—' || !t.totalTime) return keep();
+    if (planTaskIsSettled(t) || planTaskProgressState(t) !== 'wait') return keep();
+    const own = taskDisplayDate(t), endD = t.endDate || t.date;
+    // มีวันหยุดอยู่ระหว่างวันของงานกับวันจบไหม — ไม่มีก็ไม่ต้องตัด
+    let off = false;
+    for (let d = addDaysIso(own, 1), g = 0; d <= endD && g < 400; d = addDaysIso(d, 1), g++) { if (isPlanDayOff(d)) { off = true; break; } }
+    if (!off) return keep();
+    const scoped = getMatchingRollsForPlan(t.rollSet, t.rollColor);
+    const ids = t.rollIds || [];
+    const rolls = ids.map(i => scoped[i]);
+    if (!rolls.length || rolls.some(r => !r)) return keep();
+    const field = PLAN_WORKTYPE_META[t.workType].field;
+    const ov = t.rollMinutesOverride || {};
+    const mins = ids.map((i, k) => ov[i] != null ? ov[i] : (parseFloat(rolls[k][field]) || 0));
+    const sched = planScheduleShiftFor(t.workType, t.shift);
+    const groups = splitPlanDataAcrossDays({ date: t.date, shift: planTaskSchedShift(t), startTime: t.startTime,
+      otCapMinutesByShift: t.otCapMinutesByShift || {}, rollIds: ids }, rolls, t.workType, mins);
+    if (!groups) return keep();
+    // รวมกลุ่มที่ติดกันโดยไม่มีวันหยุดคั่นกลับเป็นก้อนเดียว
+    const ownOf = g => sessionOwningDate(g.date, g.startTime, g.shiftKey, t.workType);
+    const merged = [];
+    groups.forEach(g => {
+      const last = merged[merged.length - 1];
+      let gap = false;
+      if (last) for (let d = addDaysIso(ownOf(last), 1), n = 0; d < ownOf(g) && n < 400; d = addDaysIso(d, 1), n++) { if (isPlanDayOff(d)) { gap = true; break; } }
+      if (!last || gap) { merged.push({ ...g, rollMinutesOverride: { ...g.rollMinutesOverride }, rollIds: [...g.rollIds], otMinutesByShift: { ...(g.otMinutesByShift || {}) } }); return; }
+      g.rollIds.forEach(i => {
+        if (!last.rollIds.includes(i)) last.rollIds.push(i);
+        last.rollMinutesOverride[i] = (last.rollMinutesOverride[i] || 0) + (g.rollMinutesOverride[i] || 0);
+      });
+      last.totalTime += g.totalTime;
+      last.otMinutes = (last.otMinutes || 0) + (g.otMinutes || 0);
+      Object.keys(g.otMinutesByShift || {}).forEach(k => { last.otMinutesByShift[k] = (last.otMinutesByShift[k] || 0) + g.otMinutesByShift[k]; });
+      last.endDate = g.endDate; last.endTime = g.endTime;
+    });
+    if (merged.length <= 1) return keep();
+    changed = true;
+    const gid = t.splitGroupId || ('SG-' + String(t.id).replace(/^PT-/, ''));
+    merged.forEach((g, k) => {
+      const nameOf = i => (scoped[i] || {}).name || '';
+      // ชิ้นที่ได้เวลาเต็มไม่ต้องเก็บ override (เหมือนงานปกติ)
+      const rmo = {};
+      g.rollIds.forEach(i => { const full = parseFloat((scoped[i] || {})[field]) || 0; if (g.rollMinutesOverride[i] !== full) rmo[i] = g.rollMinutesOverride[i]; });
+      const id = k === 0 ? t.id : 'PT-' + String(++planTaskSeq).padStart(4, '0');
+      out.push({ ...t, id, date: g.date, startTime: g.startTime, endTime: g.endTime, endDate: g.endDate,
+        shift: sched === 'both' ? bothModeStartFieldKey(g.startTime) : t.shift,
+        rollIds: g.rollIds, rollId: g.rollIds.length + ' Roll', rollName: g.rollIds.map(nameOf).join(', '),
+        totalTime: g.totalTime, otMinutes: g.otMinutes || 0, otMinutesByShift: g.otMinutesByShift || {},
+        rollMinutesOverride: Object.keys(rmo).length ? rmo : undefined, splitGroupId: gid });
+    });
+  });
+  if (changed) planTasks = out;
+  return changed;
+}
 function mergeAdjacentPlanTasks() {
   let anyChanged = false;
   let changed = true;
