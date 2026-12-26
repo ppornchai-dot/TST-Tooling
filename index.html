@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-26.1';
+const APP_BUILD = '2026-12-26.2';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11154,6 +11154,8 @@ function addCompanyHoliday(quiet) {
     } else {
       companyHolidaySeq = Math.max(companyHolidaySeq, ...companyHolidays.map(h => parseInt(String(h.id).replace(/\D/g, ''), 10) || 0)) + 1;
       companyHolidays.push({ id: 'HD-' + String(companyHolidaySeq).padStart(4, '0'), date, name });
+      // งานที่วางไว้ในวันนั้นแล้ว ย้ายไปวันทำงานถัดไป
+      try { if (autoFixPlanSequencing()) mergeAdjacentPlanTasks(); } catch (e) { /* ข้าม */ }
     }
     persistState();
   });
@@ -16028,6 +16030,8 @@ function planFollowActualTarget(t, targetDate, targetTime) {
 }
 function autoFixPlanSequencing() {
   const workTypes = Object.keys(PLAN_WORKTYPE_META);
+  // งานที่ถูกย้ายออกจากวันหยุดในรอบนี้ — เวลาเริ่มชนกับงานเดิมของวันนั้น ให้ขึ้นก่อน (เดิมอยู่ก่อนในคิว)
+  const offMoved = new Set();
   let anyChanged = false;
   let changed = true;
   let guard = 0;
@@ -16046,7 +16050,9 @@ function autoFixPlanSequencing() {
       const tasks = list
         .sort((a, b) => {
           const ak = a.date + ' ' + (a.startTime || ''), bk = b.date + ' ' + (b.startTime || '');
-          return ak !== bk ? ak.localeCompare(bk) : (a.id < b.id ? -1 : 1);
+          if (ak !== bk) return ak.localeCompare(bk);
+          const am = offMoved.has(a.id), bm = offMoved.has(b.id);
+          return am !== bm ? (am ? -1 : 1) : (a.id < b.id ? -1 : 1);
         });
       // เวลาเริ่มที่ตกอยู่ในช่วงที่ไม่มีใครทำงานจริง (เช่น 05:00 พอดีตอนกะดึกหมดและโควตา OT เป็น 0)
       // ให้เลื่อนไปเริ่มที่ช่วงทำงานถัดไปของกะนั้น — ถ้าวันนั้นไม่มีเวลาเหลือแล้วก็ไปวันทำงานถัดไป
@@ -16058,6 +16064,25 @@ function autoFixPlanSequencing() {
         if (planTaskIsSettled(t)) return;
         if (!t.startTime || t.startTime === '—' || !t.totalTime) return;
         const schedT = planScheduleShiftFor(t.workType, t.shift);
+        // วันของงานกลายเป็นวันหยุด (เพิ่มวันหยุดทีหลัง) และยังไม่เริ่มทำ → ย้ายไปต้นกะของวันทำงานถัดไป
+        // (ผู้ใช้ขอ 26 ธ.ค. 69: เพิ่มวันหยุดปีใหม่ 28–31 ธ.ค. แล้วงานวันที่ 28 ยังค้างอยู่ในวันหยุด)
+        const ownDay = taskDisplayDate(t);
+        if (isPlanDayOff(ownDay) && planTaskProgressState(t) === 'wait') {
+          let day = ownDay, g = 0;
+          do { day = addDaysIso(day, 1); } while (isPlanDayOff(day) && ++g < 366);
+          t.date = day;
+          t.startTime = (SHIFTS[schedT] || SHIFTS.morning).start || '08:00';
+          if (schedT === 'both') t.shift = bothModeStartFieldKey(t.startTime);
+          const c = computePlanEnd(t.date, t.startTime, t.totalTime, planTaskSchedShift(t), t.otCapMinutesByShift || {});
+          t.endTime = c.time;
+          t.endDate = c.date || t.date;
+          t.otMinutes = c.otMinutes || 0;
+          t.otMinutesByShift = c.otMinutesByShift || {};
+          offMoved.add(t.id);
+          changed = true;
+          anyChanged = true;
+          return;
+        }
         const adv = advanceToShiftWindow(schedT, t.date, t.startTime, t.otCapMinutesByShift || {}, t.workType);
         if (adv.date === t.date && adv.time === t.startTime) {
           // เวลาเริ่มถูกอยู่แล้ว แต่เวลาจบที่เก็บไว้อาจไม่ตรงกับกฎปัจจุบัน (เช่นงานเก่าที่คำนวณไว้
