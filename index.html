@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-26.7';
+const APP_BUILD = '2026-12-26.8';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -19613,6 +19613,81 @@ function applyBackupState() {
 let cloudUpdatedAt = null;
 let cloudWriteInFlight = false;
 let cloudWritePending = false;
+// ─── สถานะรายชิ้นที่กดแล้วแต่ยังไม่ยืนยันว่าขึ้นระบบ (ผู้ใช้ขอ 26 ธ.ค. 69) ───
+// เจอจริง: ช่างแต่ง SQ กดเริ่มงานบนมือถือก่อน 08:42 แต่ระบบไม่เคยได้รับ (มีแค่ที่กดซ้ำ 08:46)
+//   ทางที่ของหายได้: แอปบนมือถือถูกปิด/โหลดใหม่ก่อนส่งทัน (ตอนเปิดใหม่ข้อมูลจากระบบทับของในเครื่อง)
+//   · เขียนชนกับเครื่องอื่นจนครบจำนวนครั้งที่ทำซ้ำ · กดหลายชิ้นตอนยังเชื่อมระบบไม่ได้ (เดิมจำแค่ชิ้นสุดท้าย)
+// จดทุกการกดเริ่ม/พัก/จบรายชิ้นลงเครื่อง (ก้อนเล็ก แยกจากข้อมูลหลัก) จนกว่าการเขียนที่มีรายการนั้นจะผ่าน
+// ทุกครั้งที่ข้อมูลจากระบบเข้ามาแทนของในเครื่อง ใส่รายการที่ยังไม่ยืนยันกลับเข้าไป แล้วส่งขึ้นใหม่
+//   ใส่กลับเฉพาะเมื่อในระบบยังเป็นค่าเดิมก่อนกด หรือยังไปไม่ถึงขั้นนั้น (ยังไม่เริ่ม < กำลังทำ/พัก < เสร็จ)
+//   เครื่องอื่นทำต่อไปแล้ว (เช่นหัวหน้ากดจบแทน) ยึดของในระบบ
+const PIECE_UNSENT_KEY = 'tstUnsentPieces_v1';
+const PIECE_UNSENT_MAX_AGE = 24 * 3600 * 1000;
+let pieceUnsent = (() => {
+  try {
+    const a = JSON.parse(localStorage.getItem(PIECE_UNSENT_KEY) || '[]');
+    return Array.isArray(a) ? a.filter(x => x && x.d && x.id && Date.now() - (x.at || 0) < PIECE_UNSENT_MAX_AGE) : [];
+  } catch (e) { return []; }
+})();
+let pieceUnsentDirty = false;
+function pieceUnsentSave() {
+  try {
+    if (pieceUnsent.length) localStorage.setItem(PIECE_UNSENT_KEY, JSON.stringify(pieceUnsent));
+    else localStorage.removeItem(PIECE_UNSENT_KEY);
+  } catch (e) { /* localStorage เต็ม/ปิด — ยังมีตัวทำซ้ำของ withCloudRetry อยู่ */ }
+}
+function pieceUnsentRecord(d, id, idx, prev, entry, dayStatus) {
+  const k = String(idx);
+  const old = pieceUnsent.find(x => x.d === d && x.id === id && String(x.idx) === k);
+  pieceUnsent = pieceUnsent.filter(x => x !== old);
+  // ค่าก่อนกด = ค่าที่ระบบมีล่าสุดตอนเริ่มกดชุดนี้ (ถ้ามีรายการค้างอยู่แล้ว ใช้ค่าก่อนหน้าของรายการนั้น)
+  pieceUnsent.push({ d, id, idx: k, prev: old ? old.prev : (prev ? JSON.parse(JSON.stringify(prev)) : null),
+    e: JSON.parse(JSON.stringify(entry)), ds: dayStatus || null, at: Date.now() });
+  pieceUnsentSave();
+}
+// เขียนผ่านแล้ว — รายการที่จดก่อนถ่ายข้อมูลรอบนั้นขึ้นระบบแล้ว
+function pieceUnsentConfirm(snapAt) {
+  if (!pieceUnsent.length) return;
+  const n = pieceUnsent.length;
+  pieceUnsent = pieceUnsent.filter(x => x.at > snapAt);
+  if (pieceUnsent.length !== n) pieceUnsentSave();
+}
+function pieceStatusRank(st) { return !st || st === 'pending' ? 0 : st === 'done' ? 2 : 1; }
+// เรียกท้าย applyState — ข้อมูลในเครื่องเพิ่งถูกแทนด้วยข้อมูลจากระบบ
+function pieceUnsentOverlay() {
+  if (!pieceUnsent.length) return;
+  let changed = false;
+  const keep = [];
+  pieceUnsent.forEach(x => {
+    if (Date.now() - (x.at || 0) >= PIECE_UNSENT_MAX_AGE) return;
+    if (!planTasks.some(t => t.id === x.id)) return;             // ใบงานถูกลบ/รวมไปแล้ว
+    const dMap = dailyPieceStatus[x.d] || {};
+    const cur = (dMap[x.id] || {})[x.idx];
+    if (cloudDeepEqual(cur || null, x.e)) return;                // ระบบมีแล้ว
+    const same = cloudDeepEqual(cur || null, x.prev || null);
+    if (!same && pieceStatusRank(cur && cur.status) >= pieceStatusRank(x.e && x.e.status)) return;   // เครื่องอื่นทำต่อไปแล้ว
+    const dm = dailyPieceStatus[x.d] || (dailyPieceStatus[x.d] = {});
+    const tm = dm[x.id] || (dm[x.id] = {});
+    tm[x.idx] = JSON.parse(JSON.stringify(x.e));
+    const day = dailyStatusByDate[x.d] || (dailyStatusByDate[x.d] = {});
+    if (x.ds && pieceStatusRank(day[x.id]) < pieceStatusRank(x.ds)) day[x.id] = x.ds;
+    changed = true;
+    keep.push(x);
+  });
+  if (keep.length !== pieceUnsent.length) { pieceUnsent = keep; pieceUnsentSave(); }
+  if (changed) pieceUnsentDirty = true;
+}
+// ส่งรายการที่ใส่กลับขึ้นระบบ — หน่วงเล็กน้อย (ไม่แย่งกับรอบเขียนที่กำลังทำ/ไม่ยิงถี่ตอนชนกันหลายเครื่อง)
+let pieceUnsentTimer = null;
+function pieceUnsentFlushSoon() {
+  if (!pieceUnsentDirty || pieceUnsentTimer || !supabaseClient || !cloudSyncReady) return;
+  pieceUnsentTimer = setTimeout(() => {
+    pieceUnsentTimer = null;
+    if (!pieceUnsentDirty) return;
+    pieceUnsentDirty = false;
+    persistState();
+  }, 1500 + Math.floor(Math.random() * 2500));
+}
 // รายการล่าสุดที่ผู้ใช้กด ในรูปแบบ "ทำซ้ำได้" — ใช้ตอนเขียนไม่ผ่านเพราะมีเครื่องอื่นเขียนแทรก
 // ระบบจะดึงข้อมูลใหม่ลงมา (ทับสิ่งที่เพิ่งกดไป) แล้วทำรายการนี้ซ้ำบนข้อมูลใหม่ แล้วเขียนอีกครั้ง
 // เดิมทิ้งสิ่งที่กดไปแล้วเตือนให้ทำใหม่เอง — หน้าต่างที่เด้งถามซ้ำ (เลือกชุด Roll/ชุดสีที่เดิน)
@@ -19623,6 +19698,8 @@ let cloudReapplyTries = 0;
 // จำนวนครั้งที่ยอมทำรายการซ้ำเมื่อเขียนชน — เดิม 2 ครั้ง ซึ่งน้อยเกินไปตอนที่มีเครื่องอื่น
 // เขียนถี่ๆ อยู่ การกดจบงานของช่างจึงถูกทิ้งบ่อย (ต้องกดซ้ำเองหลายรอบกว่าจะติด)
 const CLOUD_REAPPLY_MAX = 5;
+const CLOUD_REAPPLY_CYCLES = 2;
+let cloudReapplyCycles = 0;
 // ครอบการกดหนึ่งครั้งที่ต้องการให้ "ติดแน่นอน" — fn ต้องตั้งค่าเป็นค่าเดิมได้ซ้ำๆ อย่างปลอดภัย
 // กดหลายรายการติดกันระหว่างที่ยังเขียนขึ้น cloud ไม่เสร็จ — ต้องจำ "ทุกรายการ" ไว้ทำซ้ำ ไม่ใช่แค่รายการสุดท้าย
 // (เจอจริง 4 ธ.ค. 69: เลือกชุด Forming แล้วต่อด้วย Sizing ของเครื่อง P1 มีเครื่องอื่นเขียนแทรกพอดี
@@ -19636,12 +19713,22 @@ function setCloudReapply(fn) {
     return (r1 === 'noop' && r2 === 'noop') ? 'noop' : undefined;
   };
   cloudReapplyTries = 0;
+  cloudReapplyCycles = 0;
 }
 function withCloudRetry(fn) {
   setCloudReapply(fn);
   // ยังเชื่อม cloud ไม่ได้ (ดึงข้อมูลครั้งแรกไม่สำเร็จ) — ที่กดนี้ลงแค่ในเครื่อง พอเชื่อมได้ ข้อมูลจาก cloud จะทับทิ้ง
   // จำไว้ทำซ้ำบนข้อมูลจริงทันทีที่เชื่อมได้ (initCloudSync) แล้วค่อยส่งขึ้น
-  if (supabaseClient && !cloudSyncReady) { cloudPreSyncAction = fn; showCloudOfflineNotice(); }
+  // จำทุกรายการที่กดระหว่างนั้น (เดิมจำแค่รายการสุดท้าย — กดเริ่ม 2 ชิ้นติดกัน ชิ้นแรกหาย)
+  if (supabaseClient && !cloudSyncReady) {
+    const prevPre = cloudPreSyncAction;
+    cloudPreSyncAction = !prevPre ? fn : () => {
+      let r1; try { r1 = prevPre(); } catch (e) { r1 = undefined; }
+      const r2 = fn();
+      return (r1 === 'noop' && r2 === 'noop') ? 'noop' : undefined;
+    };
+    showCloudOfflineNotice();
+  }
   fn();
 }
 let cloudPreSyncAction = null;
@@ -19756,6 +19843,7 @@ async function flushCloudWrite() {
   try {
     while (cloudWritePending) {
       cloudWritePending = false;
+      const snapAt = Date.now();
       const snapshot = buildStateSnapshot();
       // ก้อนนี้ชี้ไปที่ตัวแปรจริง — จำเป็นข้อความไว้ก่อน await (ระหว่างรอผู้ใช้อาจแก้ต่อ ซึ่งยังไม่ได้ขึ้น cloud)
       const snapJson = JSON.stringify(snapshot);
@@ -19770,7 +19858,8 @@ async function flushCloudWrite() {
       if (data && data.length) {
         cloudUpdatedAt = data[0].updated_at;
         cloudBaseJson = snapJson;   // ข้อมูลบน cloud ตอนนี้ = ก้อนที่เพิ่งเขียน
-        if (!cloudWritePending) { cloudReapply = null; cloudReapplyTries = 0; }   // เขียนผ่านแล้ว ไม่ต้องทำซ้ำอีก (ยังมีของรอเขียน = เก็บไว้ก่อน)
+        pieceUnsentConfirm(snapAt);
+        if (!cloudWritePending) { cloudReapply = null; cloudReapplyTries = 0; cloudReapplyCycles = 0; }   // เขียนผ่านแล้ว ไม่ต้องทำซ้ำอีก (ยังมีของรอเขียน = เก็บไว้ก่อน)
         cloudWriteSucceeded();
         continue;
       }
@@ -19823,6 +19912,20 @@ async function flushCloudWrite() {
         // ทำซ้ำแล้วพบว่าไม่มีอะไรต้องทำ (เช่น วางแผนลับคมอัตโนมัติ แต่เครื่องอื่นวางไปแล้ว) — ไม่ใช่การบันทึกที่หาย ไม่ต้องเตือน
         if (res === 'noop') { cloudReapply = null; cloudReapplyTries = 0; break; }
       }
+      // ชนครบจำนวนครั้งแล้ว — เดิมทิ้งเลย · ตอนนี้รอสักครู่ (ให้เครื่องอื่นเขียนเสร็จ) แล้วทำซ้ำอีก 2 รอบก่อนยอมแพ้
+      if (cloudReapply && cloudReapplyCycles < CLOUD_REAPPLY_CYCLES) {
+        cloudReapplyCycles++;
+        const fnAgain = cloudReapply;
+        setTimeout(() => {
+          if (cloudReapply !== fnAgain) return;   // มีรายการใหม่มาแทน/เขียนผ่านไปแล้ว
+          cloudReapplyTries = 0;
+          let res; try { res = fnAgain(); } catch (e) { res = 'noop'; }
+          if (res === 'noop') { cloudReapply = null; return; }
+          if (!cloudWriteInFlight && cloudWritePending) flushCloudWrite();
+        }, 2000 + Math.floor(Math.random() * 3000));
+        break;
+      }
+      cloudReapplyCycles = 0;
       showCloudConflictNotice();
       break;
     }
@@ -19966,6 +20069,7 @@ function applyState(saved) {
   if (typeof saved.prodBlockActiveMachine === 'string') prodBlockActiveMachine = saved.prodBlockActiveMachine;
   if (typeof saved.prodBlockViewMonth === 'string') prodBlockViewMonth = saved.prodBlockViewMonth;
   if (typeof saved.forceReloadAt === 'number') forceReloadAt = saved.forceReloadAt;
+  try { pieceUnsentOverlay(); } catch (e) { console.error('pieceUnsentOverlay', e); }
   // ตรวจทุกครั้งที่ข้อมูลเข้ามา — ทั้งตอนบูต ตอน realtime และตอนดึงใหม่หลังกลับมาใช้งาน
   handleForceReloadSignal();
 }
@@ -27841,6 +27945,7 @@ function setPieceStatusForChain(taskId, rollIdx, patch) {
   pieceChainIdsFor(taskId, rollIdx).forEach(id => {
     const dMap = dailyPieceStatus[dailyStatusDateFor(id)] || (dailyPieceStatus[dailyStatusDateFor(id)] = {});
     const tMap = dMap[id] || (dMap[id] = {});
+    const prevEntry = tMap[rollIdx];
     tMap[rollIdx] = { ...(tMap[rollIdx] || {}), ...patch, ...who };
     const dayMap = dailyStatusByDate[dailyStatusDateFor(id)] || (dailyStatusByDate[dailyStatusDateFor(id)] = {});
     if (patch.status === 'in_progress' && (dayMap[id] || 'pending') === 'pending') dayMap[id] = 'in_progress';
@@ -27851,6 +27956,8 @@ function setPieceStatusForChain(taskId, rollIdx, patch) {
         sqSetReadyAfterDressDone(t);
       }
     }
+    // จดไว้จนกว่าจะยืนยันว่าขึ้นระบบแล้ว (ดู pieceUnsentOverlay)
+    pieceUnsentRecord(dailyStatusDateFor(id), id, rollIdx, prevEntry, tMap[rollIdx], dayMap[id]);
   });
 }
 // แต่ง Roll SQ เสร็จครบทุกชิ้นของชุด → สถานะชุดในทะเบียน "รอแต่ง/กำลังแต่ง" กลับเป็นพร้อมใช้งานเอง
@@ -32014,6 +32121,7 @@ function showPlainToast(msg) {
   setTimeout(() => el.remove(), 5000);
 }
 function refreshAfterCloudUpdate() {
+  pieceUnsentFlushSoon();
   try { checkSawInspectProblemPopups(); } catch (e) { /* ป็อปอัพแจ้งเตือนพังก็ไม่ให้กระทบการวาดหน้า */ }
   try { autoCloseResolvedSizePrompt(); } catch (e) { /* ปิดไม่ได้ก็ไม่ให้กระทบการวาดหน้า */ }
   // กำลังเขียนอยู่ = อยู่ในทางแก้ชน ตัวทำซ้ำของ syncRollSizeChangeQueue ใส่กลับให้เอง
@@ -32067,6 +32175,7 @@ async function initCloudSync() {
     const pre = cloudPreSyncAction;
     cloudPreSyncAction = null;
     if (pre) { try { withCloudRetry(pre); } catch (e) { /* ทำซ้ำไม่ได้ก็ปล่อย — ผู้ใช้เห็นสถานะจริงบนจอแล้ว */ } }
+    pieceUnsentFlushSoon();
     if (!cloudWritePending && !cloudWriteInFlight) cloudWriteSucceeded();   // เอาแถบเตือนออก (ถ้ามีของต้องส่ง รอบส่งจะเอาออกเอง)
     // ตัวเตือนงานค้างรอจนได้ข้อมูลจริงก่อนถึงจะทำงาน (ดู maybeOpenLeftoverPrompt)
     // refreshAfterCloudUpdate() ข้างบนรันก่อนบรรทัดนี้ จึงยังถูกกันไว้ — ต้องเรียกอีกทีตรงนี้
