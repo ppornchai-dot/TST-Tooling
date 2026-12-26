@@ -2724,7 +2724,7 @@ const PAGE_META = {
 // จึงเจอบ่อยว่าแก้ขึ้นเว็บแล้วแต่เครื่องที่ใช้งานยังเห็นของเก่า แล้วแยกไม่ออกว่า
 // "แก้ไม่ขึ้น" หรือ "ยังไม่ได้ของใหม่" — เลขนี้บอกได้ทันทีว่ากำลังใช้ไฟล์รุ่นไหน
 // ต้องแก้ค่านี้ทุกครั้งที่ขึ้นเวอร์ชันใหม่
-const APP_BUILD = '2026-12-26.2';
+const APP_BUILD = '2026-12-26.3';
 function renderAppBuildStamp() {
   const el = document.getElementById('app-build-stamp');
   if (el) el.textContent = APP_BUILD;
@@ -11878,7 +11878,8 @@ document.addEventListener('click', function(ev) {
   const popup = document.getElementById('plan-date-popup');
   const trigger = document.getElementById('plan-daterange-trigger');
   if (!popup || popup.style.display === 'none') return;
-  if (popup.contains(ev.target) || (trigger && trigger.contains(ev.target))) return;
+  // ปุ่มเลื่อนเดือนวาดปฏิทินใหม่ทั้งก้อน — ปุ่มที่กดหลุดจากหน้าไปแล้ว ไม่ใช่การกดนอกปฏิทิน (ผู้ใช้แจ้ง 26 ธ.ค. 69: กดเลื่อนเดือนแล้วปฏิทินปิด)
+  if (!ev.target.isConnected || popup.contains(ev.target) || (trigger && trigger.contains(ev.target))) return;
   closePlanDatePicker();
 });
 
@@ -11962,7 +11963,8 @@ document.addEventListener('click', function(ev) {
   const popup = document.getElementById('pf-date-popup');
   const input = document.getElementById('pf-date-shown');
   if (!popup || popup.style.display === 'none') return;
-  if (popup.contains(ev.target) || (input && input.contains(ev.target))) return;
+  // ปุ่มเลื่อนเดือนวาดปฏิทินใหม่ทั้งก้อน — ปุ่มที่กดหลุดจากหน้าไปแล้ว ไม่ใช่การกดนอกปฏิทิน (ผู้ใช้แจ้ง 26 ธ.ค. 69: กดเลื่อนเดือนแล้วปฏิทินปิด)
+  if (!ev.target.isConnected || popup.contains(ev.target) || (input && input.contains(ev.target))) return;
   closePfDatePicker();
 });
 
@@ -28873,7 +28875,8 @@ document.addEventListener('click', function(ev) {
   const popup = document.getElementById('daily-date-popup');
   const input = document.getElementById('daily-daterange-trigger');
   if (!popup || popup.style.display === 'none') return;
-  if (popup.contains(ev.target) || (input && input.contains(ev.target))) return;
+  // ปุ่มเลื่อนเดือนวาดปฏิทินใหม่ทั้งก้อน — ปุ่มที่กดหลุดจากหน้าไปแล้ว ไม่ใช่การกดนอกปฏิทิน (ผู้ใช้แจ้ง 26 ธ.ค. 69: กดเลื่อนเดือนแล้วปฏิทินปิด)
+  if (!ev.target.isConnected || popup.contains(ev.target) || (input && input.contains(ev.target))) return;
   closeDailyDatePicker();
 });
 
